@@ -5,7 +5,9 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -78,11 +80,20 @@ class LoginParseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "config.json"
             p.write_text("{broken", encoding="utf-8")
+            os.chmod(p, 0o644)
             with self.assertRaises(SystemExit):
                 L.update_config(p, "xh", "tok", "sec", "123")
             backups = list(Path(d).glob("config.json.corrupt-*"))
             self.assertEqual(len(backups), 1)
             self.assertFalse(p.exists())
+            if os.name == "posix":
+                self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+            # a second corrupt file in the same second gets its own backup name
+            p.write_text("{broken2", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                L.update_config(p, "xh2", "tok2", "sec2", "123")
+            backups = list(Path(d).glob("config.json.corrupt-*"))
+            self.assertEqual(len(backups), 2)
 
     def test_config_write_mode_0600_and_preserves_fields(self):
         with tempfile.TemporaryDirectory() as d:
@@ -125,10 +136,77 @@ class SubmitExitCodeTests(unittest.TestCase):
 
 class HttpTransportTests(unittest.TestCase):
     def test_network_error_returns_000(self):
-        with patch.object(S.urllib.request, "urlopen", side_effect=OSError("offline")):
+        class BrokenOpener:
+            def open(self, *args, **kwargs):
+                raise OSError("offline")
+        with patch.object(S.urllib.request, "build_opener", return_value=BrokenOpener()):
             code, body = S._http_request("http://example.invalid")
         self.assertEqual(code, "[000]")
         self.assertIn(b"offline", body)
+
+
+class RedirectTests(unittest.TestCase):
+    def test_cross_origin_redirect_is_blocked(self):
+        hits = {"other": 0}
+
+        class Other(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits["other"] += 1
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"other")
+            def log_message(self, *args):
+                pass
+
+        other = ThreadingHTTPServer(("127.0.0.1", 0), Other)
+        other_port = other.server_address[1]
+
+        class Origin(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{other_port}/")
+                self.end_headers()
+            def log_message(self, *args):
+                pass
+
+        origin = ThreadingHTTPServer(("127.0.0.1", 0), Origin)
+        t1 = threading.Thread(target=other.serve_forever, daemon=True)
+        t2 = threading.Thread(target=origin.serve_forever, daemon=True)
+        t1.start(); t2.start()
+        try:
+            code, body = S._http_request(
+                f"http://127.0.0.1:{origin.server_address[1]}/",
+                headers={"cgAuthorization": "Bearer TEST", "sign": "abc"},
+                timeout=5,
+            )
+            self.assertEqual(code, "[302]")
+            self.assertEqual(hits["other"], 0)
+        finally:
+            origin.shutdown(); other.shutdown()
+            origin.server_close(); other.server_close()
+
+    def test_same_origin_redirect_is_followed(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/start":
+                    self.send_response(302)
+                    self.send_header("Location", "/ok")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+            def log_message(self, *args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True); t.start()
+        try:
+            code, body = S._http_request(f"http://127.0.0.1:{srv.server_address[1]}/start", timeout=5)
+            self.assertEqual(code, "[200]")
+            self.assertEqual(body, b"ok")
+        finally:
+            srv.shutdown(); srv.server_close()
 
 
 if __name__ == "__main__":

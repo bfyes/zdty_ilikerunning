@@ -84,3 +84,8 @@ python3 -m unittest discover -s tests
 - Run `python3 zdty.py login` when the server returns `code 2001`.
 - Request signing and submission use Python `urllib`.
 - `cgapi/libAMapSDK_Location_v6_6_0.so` SHA256: `0c6e687c3095c8179e47c9d53f38e9b1a3244961cacce2c99fb661f606f899d9`.
+
+## License
+
+MIT License for this project's source files; see [LICENSE](LICENSE).
+The `cgapi/` binary belongs to its original authors; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

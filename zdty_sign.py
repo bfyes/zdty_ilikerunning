@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from Crypto.Cipher import AES
 
@@ -60,6 +60,23 @@ def configure(secret: str, token: str, emu_dir: Path | str | None = None, imei: 
     if emu_dir is not None:
         EMU_DIR = Path(emu_dir)
 
+
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only while scheme, host and port stay identical."""
+
+    @staticmethod
+    def _origin(url: str):
+        u = urlsplit(url)
+        port = u.port or (443 if u.scheme.lower() == "https" else 80)
+        return (u.scheme.lower(), (u.hostname or "").lower(), port)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urljoin(req.full_url, newurl)
+        if self._origin(req.full_url) != self._origin(target):
+            raise urllib.error.HTTPError(req.full_url, code, "cross-origin redirect blocked", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, target)
 
 def emu_sign(canon_input: str, ms: int):
     """Return (sign, timestamp) using the bundled ARM emulator.
@@ -130,8 +147,9 @@ def _http_request(url: str, *, method: str = "GET", headers: dict | None = None,
                   data: bytes | None = None, timeout: int = 30):
     """Small urllib wrapper with clear HTTP status; returns ([status], body)."""
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    opener = urllib.request.build_opener(_SameOriginRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             return f"[{resp.status}]", resp.read()
     except urllib.error.HTTPError as e:
         try:

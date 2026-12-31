@@ -14,3 +14,5 @@ record*.json
 cgapi/*.so
 
 !cgapi/libAMapSDK_Location_v6_6_0.so
+config.json.corrupt-*
+config.json.*.tmp

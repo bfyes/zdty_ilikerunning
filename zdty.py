@@ -37,9 +37,13 @@ def load_config():
             raise ValueError("not a JSON object")
         return data
     except Exception as e:
-        backup = CONFIG.with_name(CONFIG.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S"))
+        backup = CONFIG.with_name(CONFIG.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8])
         try:
             os.replace(CONFIG, backup)
+            try:
+                os.chmod(backup, 0o600)
+            except OSError:
+                pass
         except OSError:
             backup = None
         raise SystemExit(f"config 无法解析（{e}），已备份到 {backup}")

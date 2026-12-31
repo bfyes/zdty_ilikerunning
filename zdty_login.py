@@ -24,6 +24,7 @@ import re
 import sys
 import tempfile
 import time
+import uuid
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -89,9 +90,13 @@ def _load_existing_config(path: Path) -> dict:
             raise ValueError("not a JSON object")
         return raw
     except Exception as e:
-        backup = path.with_name(path.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S"))
+        backup = path.with_name(path.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S") + "-" + uuid.uuid4().hex[:8])
         try:
             os.replace(path, backup)
+            try:
+                os.chmod(backup, 0o600)
+            except OSError:
+                pass
         except Exception:
             backup = None
         raise SystemExit(f"config 无法解析（{e}），已备份到 {backup}")
