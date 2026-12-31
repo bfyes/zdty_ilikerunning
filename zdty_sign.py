@@ -22,9 +22,12 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode
 
 from Crypto.Cipher import AES
 
@@ -59,22 +62,26 @@ def configure(secret: str, token: str, emu_dir: Path | str | None = None, imei: 
 
 
 def emu_sign(canon_input: str, ms: int):
-    """Return (sign, timestamp) using bundled Uni­corn ARM emulator.
+    """Return (sign, timestamp) using the bundled ARM emulator.
 
-    The emulator is only used for the timestamp/digest prefix; for large
-    jsonsports we use pure-Python signing in submit_savesports().
+    Temporary files live inside a fresh TemporaryDirectory with 0600 permissions.
     """
     if not SECRET:
         raise RuntimeError("call configure() first")
     emu_dir = Path(EMU_DIR)
     emu_dir.mkdir(parents=True, exist_ok=True)
-    (emu_dir / "s.txt").write_text(SECRET)
-    (emu_dir / "i.txt").write_text(canon_input)
-    r = subprocess.run(
-        [sys.executable, "emulate_cgapi.py", "--secret-file", "s.txt",
-         "--input-file", "i.txt", "--chrono-ms", str(ms)],
-        cwd=str(emu_dir), capture_output=True, text=True, timeout=180,
-    )
+    with tempfile.TemporaryDirectory(prefix="zdty_sig_") as td:
+        secret_path = Path(td) / "s.txt"
+        input_path = Path(td) / "i.txt"
+        for fp, text in ((secret_path, SECRET), (input_path, canon_input)):
+            fd = os.open(str(fp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+        r = subprocess.run(
+            [sys.executable, "emulate_cgapi.py", "--secret-file", str(secret_path),
+             "--input-file", str(input_path), "--chrono-ms", str(ms)],
+            cwd=str(emu_dir), capture_output=True, text=True, timeout=180,
+        )
     out = r.stdout
     md = re.search(r"PICOSHA_DIGEST\s+([0-9a-fA-F]{64})", out)
     mt = re.search(r"TSCAND\s+(\d+)", out)
@@ -98,7 +105,7 @@ def make_headers(canon_input: str, ms: int):
     """headers for small GET requests (emulator can handle the canonical)."""
     sign, timestamp = emu_sign(canon_input, ms)
     return {
-        "Accept": "*/*", "Accept-Encoding": "gzip, deflate",
+        "Accept": "*/*", "Accept-Encoding": "identity",
         "Accept-Language": "zh-Hans-CN;q=1, en-CN;q=0.9",
         "app-key": APP_KEY, "cgAuthorization": TOKEN, "imei": IMEI,
         "User-Agent": USER_AGENT,
@@ -119,62 +126,57 @@ def pure_sign(canonical: str, ms: int) -> str:
     return "".join(lst)
 
 
+def _http_request(url: str, *, method: str = "GET", headers: dict | None = None,
+                  data: bytes | None = None, timeout: int = 30):
+    """Small urllib wrapper with clear HTTP status; returns ([status], body)."""
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return f"[{resp.status}]", resp.read()
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read()
+        except Exception:
+            body = b""
+        return f"[{e.code}]", body
+    except Exception as e:
+        return "[000]", str(e).encode("utf-8", "replace")
+
+
 def signed_get(path_query: str, timeout=30):
-    """Small GET helper for checking token / reading records."""
+    """Signed GET; returns ([http_status], response_body)."""
     path, _, q = path_query.partition("?")
     pairs = parse_qsl(q, keep_blank_values=True)
     can = path + "".join(k + v for k, v in sorted(pairs))
     inp = path + "?" + "".join(k + v for k, v in sorted(pairs))
     ms = int(time.time() * 1000)
     h = make_headers(inp, ms)
-    args = ["curl", "-sS", "-m", str(timeout), "-D", "/tmp/zdty_sign_hdr.txt",
-            "-o", "/tmp/zdty_sign_resp.bin", "-w", "[%{http_code}]", BASE + path_query]
-    for k, v in h.items():
-        args += ["-H", f"{k}: {v}"]
-    out_path = "/tmp/zdty_sign_resp.bin"
-    try:
-        os.unlink(out_path)
-    except FileNotFoundError:
-        pass
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout + 10)
-    body = open(out_path, "rb").read() if os.path.exists(out_path) else b""
-    return r.stdout, body
+    return _http_request(BASE + path_query, headers=h, timeout=timeout)
 
 
 def submit_savesports(js: dict, timeout=40):
-    """Encrypt jsonsports and POST /api/l/v7/savesports; returns (http, body)."""
+    """Encrypt jsonsports and POST /api/l/v7/savesports; returns ([http_status], body)."""
     raw = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     key = SECRET[:16].encode()
     pad = 16 - len(raw) % 16
     pt = raw + bytes([pad]) * pad
     b64 = base64.b64encode(AES.new(key, AES.MODE_ECB).encrypt(pt)).decode()
-    from urllib.parse import urlencode
     venc = urlencode({"jsonsports": b64})
     canonical = "/api/l/v7/savesports" + "jsonsports" + b64.replace("+", " ")
     ms = int(time.time() * 1000)
     _, tsv = emu_sign("/api", ms)  # timestamp only; sign below is pure Python
     sign = pure_sign(canonical, ms)
     hdr = {
-        "Accept": "*/*", "Accept-Encoding": "gzip, deflate",
+        "Accept": "*/*", "Accept-Encoding": "identity",
         "Accept-Language": "zh-Hans-CN;q=1, en-CN;q=0.9",
         "app-key": APP_KEY, "cgAuthorization": TOKEN, "imei": IMEI,
         "User-Agent": USER_AGENT,
         "v1": hashlib.md5(str(ms).encode()).hexdigest(),
         "client": client_hdr(ms), "sign": sign, "timestamp": str(tsv),
+        "Content-Type": "application/x-www-form-urlencoded",
     }
-    args = ["curl", "-sS", "-m", str(timeout), "-X", "POST", BASE + "/api/l/v7/savesports",
-            "-D", "/tmp/zdty_submit_hdr.txt", "-o", "/tmp/zdty_submit_resp.bin",
-            "-w", "[%{http_code}]"]
-    for k, v in hdr.items():
-        args += ["-H", f"{k}: {v}"]
-    args += ["-H", "Content-Type: application/x-www-form-urlencoded", "--data-binary", venc]
-    try:
-        os.unlink("/tmp/zdty_submit_resp.bin")
-    except FileNotFoundError:
-        pass
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout + 10)
-    body = open("/tmp/zdty_submit_resp.bin", "rb").read() if os.path.exists("/tmp/zdty_submit_resp.bin") else b""
-    return r.stdout, body
+    return _http_request(BASE + "/api/l/v7/savesports", method="POST", headers=hdr,
+                         data=venc.encode("ascii"), timeout=timeout)
 
 
 def load_config(path: str | Path):

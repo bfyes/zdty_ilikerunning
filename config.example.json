@@ -4,5 +4,6 @@
   "xh": "<学号>",
   "phone_version": "<设备与版本，如 iPhone...|6.0.3>",
   "athlete_name": "<姓名>",
-  "imei": "<imei>"
+  "imei": "<imei>",
+  "tableName": "<当前学期 tableName，如 202601>"
 }

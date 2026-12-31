@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -30,9 +32,37 @@ def load_config():
     if not CONFIG.exists():
         return {}
     try:
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
+        data = json.loads(CONFIG.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+        return data
+    except Exception as e:
+        backup = CONFIG.with_name(CONFIG.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S"))
+        try:
+            os.replace(CONFIG, backup)
+        except OSError:
+            backup = None
+        raise SystemExit(f"config 无法解析（{e}），已备份到 {backup}")
+
+
+def save_config(cfg):
+    fd, tmp = tempfile.mkstemp(dir=str(CONFIG.parent), prefix=CONFIG.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, CONFIG)
     except Exception:
-        return {}
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def ensure_profile(cfg):
@@ -48,7 +78,7 @@ def ensure_profile(cfg):
         cfg["imei"] = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
         changed = True
     if changed:
-        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_config(cfg)
     return cfg
 
 
@@ -61,8 +91,15 @@ def api_call(cfg, path_query):
         raise SystemExit(f"服务端返回异常: {body[:200]!r}")
 
 
+def table_name(cfg):
+    t = cfg.get("tableName") or cfg.get("term")
+    if not t:
+        raise SystemExit("config 缺少 tableName（当前学期值，如 202601）")
+    return str(t)
+
+
 def current_records(cfg):
-    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName=202601")
+    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName={table_name(cfg)}")
     if d.get("code") != 200:
         raise SystemExit(f"查询失败: code={d.get('code')} {d.get('message','')}")
     return d.get("data") or []
@@ -104,7 +141,7 @@ def cmd_check(_args):
         print("未登录：先运行 python3 zdty.py login")
         return 1
     ensure_profile(cfg)
-    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName=202601")
+    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName={table_name(cfg)}")
     print("登录状态:", "有效" if d.get("code") == 200 else "失效", "code=", d.get("code"), d.get("message", ""))
     if d.get("code") == 200:
         items = d.get("data") or []
@@ -161,7 +198,12 @@ def cmd_submit(args):
     (RECORDS / f"{args.sport_id}.json").write_text(json.dumps(js, ensure_ascii=False, indent=1), encoding="utf-8")
     _print_summary(js)
     print("提交结果:", code, body[:500].decode("utf-8", "replace"))
-    return 0
+    try:
+        parsed = json.loads(body)
+        ok = code == "[200]" and parsed.get("code") == 200
+    except Exception:
+        ok = False
+    return 0 if ok else 1
 
 
 def main(argv=None):

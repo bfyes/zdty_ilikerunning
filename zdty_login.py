@@ -19,8 +19,10 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import sys
+import tempfile
 import time
 import webbrowser
 from datetime import datetime
@@ -75,13 +77,49 @@ def parse_login_blob(blob: str, current_xh: str | None = None):
     return user, cg, secret, exp
 
 
-def update_config(path: Path, xh: str, token: str, secret: str, exp: str):
-    cfg = {}
-    if path.exists():
+def _load_existing_config(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
         try:
-            cfg = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            cfg = {}
+            raw = None
+        if not isinstance(raw, dict):
+            raise ValueError("not a JSON object")
+        return raw
+    except Exception as e:
+        backup = path.with_name(path.name + ".corrupt-" + datetime.now().strftime("%Y%m%d%H%M%S"))
+        try:
+            os.replace(path, backup)
+        except Exception:
+            backup = None
+        raise SystemExit(f"config 无法解析（{e}），已备份到 {backup}")
+
+
+def _write_config_atomic(path: Path, cfg: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def update_config(path: Path, xh: str, token: str, secret: str, exp: str):
+    cfg = _load_existing_config(path)
     cfg.update({
         "token": token,
         "secret": secret,
@@ -91,7 +129,7 @@ def update_config(path: Path, xh: str, token: str, secret: str, exp: str):
     })
     cfg.setdefault("phone_version", "")
     cfg.setdefault("athlete_name", "")
-    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_config_atomic(path, cfg)
     print("已写入", path)
 
 
@@ -119,7 +157,7 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
         print("或者运行: python3 zdty_login.py --manual")
         return 2
 
-    state = {"result": None, "closed": False, "debug": ""}
+    state = {"result": None, "closed": False, "debug": False}
 
     def try_body(blob: str, tag: str = ""):
         if state["result"] or not blob:
@@ -129,8 +167,8 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
             print("捕获到登录凭证", tag, flush=True)
         except Exception:
             if "jwtToken" in blob or "getUserName" in blob:
-                state["debug"] = blob[:200000]
-                print("响应中出现了 jwtToken/getUserName，但解析失败:", tag, flush=True)
+                state["debug"] = True
+                print("响应中出现了 jwtToken/getUserName，但格式未识别:", tag, "len=", len(blob), flush=True)
 
     def attach(page):
         def on_response(resp):
@@ -188,12 +226,6 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
                 except Exception:
                     pass
             time.sleep(0.8)
-        if state["debug"]:
-            try:
-                Path("/tmp/zdty_login_debug.html").write_text(state["debug"], encoding="utf-8")
-                print("已保存回调诊断到 /tmp/zdty_login_debug.html", flush=True)
-            except Exception:
-                pass
         try:
             browser.close()
         except Exception:
@@ -217,10 +249,7 @@ def main(argv=None):
     config = Path(a.config)
     current_xh = None
     if config.exists():
-        try:
-            current_xh = json.loads(config.read_text(encoding="utf-8")).get("xh")
-        except Exception:
-            pass
+        current_xh = _load_existing_config(config).get("xh")
     if a.token_string is not None:
         xh, token, secret, exp = parse_login_blob(a.token_string, current_xh)
         update_config(config, xh, token, secret, exp)

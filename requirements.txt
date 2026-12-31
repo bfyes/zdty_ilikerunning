@@ -1,4 +1,4 @@
-pycryptodome>=3.19
-unicorn>=2.0
-pyelftools>=0.30
-playwright>=1.40
+pycryptodome==3.23.0
+unicorn==2.1.4
+pyelftools==0.32
+playwright==1.60.0

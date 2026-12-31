@@ -8,6 +8,16 @@ A standalone Python tool for ZJU sports records. It runs on macOS, Linux, and Wi
 pip install -r requirements.txt
 ```
 
+## Config
+
+Copy `config.example.json` to `config.json`. `config.json` stays local and is ignored by git.
+
+Fields:
+
+- `token`, `secret`, `xh`, `exp` — filled by `python3 zdty.py login`
+- `tableName` — current term value, e.g. `202601`
+- `phone_version`, `athlete_name`, `imei` — your device and profile values
+
 ## Use
 
 1. Login with ZJU CAS:
@@ -16,7 +26,7 @@ pip install -r requirements.txt
 python3 zdty.py login
 ```
 
-The browser opens the ZJU login page. After login, the script saves the token in `config.json`.
+The browser opens the ZJU login page. After login, the script saves token, secret, xh and exp into `config.json`.
 
 2. Check the login state:
 
@@ -38,7 +48,7 @@ The script reads its `beginTime` from the server.
 python3 zdty.py submit <sportId> "YYYY-MM-DD HH:MM:SS"
 ```
 
-Use the sportId time. Submit after the exercise duration ends.
+Use the sportId issue time. Submit after the exercise duration ends.
 
 5. Preview a record locally:
 
@@ -48,6 +58,12 @@ python3 zdty.py show
 
 The preview is saved in `records/`.
 
+6. Run offline tests:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
 ## Files
 
 - `zdty.py` — daily commands: `login`, `check`, `show`, `submit`
@@ -56,6 +72,7 @@ The preview is saved in `records/`.
 - `zdty_login.py` — ZJU CAS browser login
 - `track_source.py` — track source data
 - `cgapi/` — timestamp helper
+- `tests/` — offline tests
 - `config.example.json` — config template
 
 ## Notes
@@ -65,3 +82,5 @@ The preview is saved in `records/`.
 - `submit` sends the record with `isValid=1` and `checkStatus=0`. The server review runs later.
 - Each sportId maps to one record. `submit` updates that record.
 - Run `python3 zdty.py login` when the server returns `code 2001`.
+- Request signing and submission use Python `urllib`.
+- `cgapi/libAMapSDK_Location_v6_6_0.so` SHA256: `0c6e687c3095c8179e47c9d53f38e9b1a3244961cacce2c99fb661f606f899d9`.

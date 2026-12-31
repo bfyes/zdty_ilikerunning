@@ -402,6 +402,13 @@ def main(argv=None):
     if args.submit:
         code, body = _sign_and_submit(js, cfg)
         print("submit:", code, body[:500].decode("utf-8", "replace"))
+        try:
+            parsed = json.loads(body)
+            ok = code == "[200]" and parsed.get("code") == 200
+        except Exception:
+            ok = False
+        if not ok:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
