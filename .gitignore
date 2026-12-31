@@ -2,8 +2,6 @@ config.json
 records/
 __pycache__/
 *.pyc
-cgapi/i.txt
-cgapi/s.txt
 
 .DS_Store
 
@@ -11,8 +9,6 @@ cgapi/s.txt
 .venv/
 record*.json
 
-cgapi/*.so
 
-!cgapi/libAMapSDK_Location_v6_6_0.so
 config.json.corrupt-*
 config.json.*.tmp

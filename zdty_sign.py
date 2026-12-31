@@ -3,10 +3,9 @@
 """浙大体艺请求签名与提交（本地独立版，不依赖已安装 App）。
 
 只使用:
-  - Python 3
-  - pycryptodome / unicorn / pyelftools
-  - 本目录 cgapi/emulate_cgapi.py + libAMapSDK_Location_v6_6_0.so
+  - Python 3 + pycryptodome
   - config.json 中的 token/secret
+  - timestamp / sign 均为纯 Python 计算，无需 .so 或模拟器
 
 用法（由 zdty_fabricate.py 调用，也可直接测）:
   python3 zdty_sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<学号>&tableName=202601'
@@ -17,12 +16,7 @@ import argparse
 import base64
 import hashlib
 import json
-import os
-import re
 import struct
-import subprocess
-import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -32,7 +26,6 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 from Crypto.Cipher import AES
 
 HERE = Path(__file__).resolve().parent
-EMU_DIR = HERE / "cgapi"
 BASE = "http://tyys.zju.edu.cn/cgapp-server"
 APP_KEY = "azk3t4jrcfm5772t"
 IMEI = ""
@@ -46,9 +39,9 @@ SEED = ""
 TOKEN = ""
 
 
-def configure(secret: str, token: str, emu_dir: Path | str | None = None, imei: str = ""):
+def configure(secret: str, token: str, imei: str = ""):
     """Set AuthModel.secret / cgAuthorization token and derive the signing seed."""
-    global SECRET, SEED, TOKEN, EMU_DIR, IMEI
+    global SECRET, SEED, TOKEN, IMEI
     if not secret or not token:
         raise ValueError("secret/token required")
     SECRET = secret.strip()
@@ -57,10 +50,6 @@ def configure(secret: str, token: str, emu_dir: Path | str | None = None, imei: 
         IMEI = imei.strip()
     raw = base64.b64decode(SECRET)
     SEED = AES.new(FIXED_AES_KEY, AES.MODE_CBC, raw[4:20]).decrypt(raw[20:]).decode()
-    if emu_dir is not None:
-        EMU_DIR = Path(emu_dir)
-
-
 
 
 class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -78,36 +67,32 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
             raise urllib.error.HTTPError(req.full_url, code, "cross-origin redirect blocked", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, target)
 
-def emu_sign(canon_input: str, ms: int):
-    """Return (sign, timestamp) using the bundled ARM emulator.
+MASK64 = (1 << 64) - 1
 
-    Temporary files live inside a fresh TemporaryDirectory with 0600 permissions.
+
+def pure_timestamp(ms: int) -> int:
+    """Pure-Python equivalent of the native TSCAND timestamp.
+
+    The native library applies the SplitMix64 finalizer to the millisecond value:
+      z = ms
+      z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+      z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+      return z ^ (z >> 31)
     """
-    if not SECRET:
-        raise RuntimeError("call configure() first")
-    emu_dir = Path(EMU_DIR)
-    emu_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="zdty_sig_") as td:
-        secret_path = Path(td) / "s.txt"
-        input_path = Path(td) / "i.txt"
-        for fp, text in ((secret_path, SECRET), (input_path, canon_input)):
-            fd = os.open(str(fp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
-        r = subprocess.run(
-            [sys.executable, "emulate_cgapi.py", "--secret-file", str(secret_path),
-             "--input-file", str(input_path), "--chrono-ms", str(ms)],
-            cwd=str(emu_dir), capture_output=True, text=True, timeout=180,
-        )
-    out = r.stdout
-    md = re.search(r"PICOSHA_DIGEST\s+([0-9a-fA-F]{64})", out)
-    mt = re.search(r"TSCAND\s+(\d+)", out)
-    if not md or not mt:
-        raise RuntimeError("emulator failed: " + (out + r.stderr)[-500:])
-    lst = list(md.group(1))
-    for p, c in zip([12, 28, 36, 38, 58], "199st"):
-        lst.insert(p, c)
-    return "".join(lst), int(mt.group(1))
+    z = int(ms) & MASK64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+    return z ^ (z >> 31)
+
+
+def canonical_get(path_query: str) -> tuple[str, str]:
+    """Return (path, canonical) for a GET path/query string.
+
+    Native uses path + sorted(key+value) with no '?' or '&'.
+    """
+    path, _, q = path_query.partition("?")
+    pairs = parse_qsl(q, keep_blank_values=True)
+    return path, path + "".join(k + v for k, v in sorted(pairs))
 
 
 def client_hdr(ms: int):
@@ -119,8 +104,9 @@ def client_hdr(ms: int):
 
 
 def make_headers(canon_input: str, ms: int):
-    """headers for small GET requests (emulator can handle the canonical)."""
-    sign, timestamp = emu_sign(canon_input, ms)
+    """Signed headers for a canonical request string."""
+    sign = pure_sign(canon_input, ms)
+    timestamp = pure_timestamp(ms)
     return {
         "Accept": "*/*", "Accept-Encoding": "identity",
         "Accept-Language": "zh-Hans-CN;q=1, en-CN;q=0.9",
@@ -163,12 +149,9 @@ def _http_request(url: str, *, method: str = "GET", headers: dict | None = None,
 
 def signed_get(path_query: str, timeout=30):
     """Signed GET; returns ([http_status], response_body)."""
-    path, _, q = path_query.partition("?")
-    pairs = parse_qsl(q, keep_blank_values=True)
-    can = path + "".join(k + v for k, v in sorted(pairs))
-    inp = path + "?" + "".join(k + v for k, v in sorted(pairs))
+    _, canonical = canonical_get(path_query)
     ms = int(time.time() * 1000)
-    h = make_headers(inp, ms)
+    h = make_headers(canonical, ms)
     return _http_request(BASE + path_query, headers=h, timeout=timeout)
 
 
@@ -182,7 +165,7 @@ def submit_savesports(js: dict, timeout=40):
     venc = urlencode({"jsonsports": b64})
     canonical = "/api/l/v7/savesports" + "jsonsports" + b64.replace("+", " ")
     ms = int(time.time() * 1000)
-    _, tsv = emu_sign("/api", ms)  # timestamp only; sign below is pure Python
+    tsv = pure_timestamp(ms)
     sign = pure_sign(canonical, ms)
     hdr = {
         "Accept": "*/*", "Accept-Encoding": "identity",

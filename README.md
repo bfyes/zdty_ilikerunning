@@ -71,7 +71,6 @@ python3 -m unittest discover -s tests
 - `zdty_sign.py` — request signing and submission
 - `zdty_login.py` — ZJU CAS browser login
 - `track_source.py` — track source data
-- `cgapi/` — timestamp helper
 - `tests/` — offline tests
 - `config.example.json` — config template
 
@@ -82,10 +81,8 @@ python3 -m unittest discover -s tests
 - `submit` sends the record with `isValid=1` and `checkStatus=0`. The server review runs later.
 - Each sportId maps to one record. `submit` updates that record.
 - Run `python3 zdty.py login` when the server returns `code 2001`.
-- Request signing and submission use Python `urllib`.
-- `cgapi/libAMapSDK_Location_v6_6_0.so` SHA256: `0c6e687c3095c8179e47c9d53f38e9b1a3244961cacce2c99fb661f606f899d9`.
+- Request signing, timestamp and submission use pure Python.
 
 ## License
 
 MIT License for this project's source files; see [LICENSE](LICENSE).
-The `cgapi/` binary belongs to its original authors; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

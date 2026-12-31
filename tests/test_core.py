@@ -134,6 +134,59 @@ class SubmitExitCodeTests(unittest.TestCase):
         self.assertEqual(self._run_submit(("[000]", b"")), 1)
 
 
+class PureTimestampTests(unittest.TestCase):
+    VECTORS = {
+        0: 0,
+        1: 6238072747940578789,
+        2: 15839785061582574730,
+        3: 2185194620014831856,
+        1000: 13948604908503886551,
+        4294967295: 10030294862651378044,
+        4294967296: 15573649723082471743,
+        1700000000000: 1493082625297211257,
+        1798727220187: 12524994549155723525,
+        2944887746218: 9646836730970452583,
+    }
+
+    def test_vectors_match_native(self):
+        for ms, expected in self.VECTORS.items():
+            self.assertEqual(S.pure_timestamp(ms), expected, ms)
+
+    def test_canonical_get(self):
+        path, canonical = S.canonical_get(
+            "/api/l/v7/sportlist?type=1&xh=3270000001&tableName=202601"
+        )
+        self.assertEqual(path, "/api/l/v7/sportlist")
+        self.assertEqual(
+            canonical,
+            "/api/l/v7/sportlisttableName202601type1xh3270000001",
+        )
+
+    def test_pure_sign_deterministic_and_layout(self):
+        old_seed = S.SEED
+        try:
+            S.SEED = "0" * 32
+            a = S.pure_sign("/api", 1798727220187)
+            b = S.pure_sign("/api", 1798727220187)
+            self.assertEqual(a, b)
+            self.assertEqual(len(a), 69)
+            self.assertEqual(a[12], "1")
+            self.assertEqual(a[28], "9")
+            self.assertEqual(a[36], "9")
+            self.assertEqual(a[38], "s")
+            self.assertEqual(a[58], "t")
+        finally:
+            S.SEED = old_seed
+
+
+class NoEmulatorDependencyTests(unittest.TestCase):
+    def test_runtime_module_has_no_emulator_symbols(self):
+        src = (ROOT / "zdty_sign.py").read_text(encoding="utf-8")
+        self.assertIn("def pure_timestamp", src)
+        for needle in ("emu_sign", "emulate_cgapi", "import unicorn", "pyelftools"):
+            self.assertNotIn(needle, src)
+
+
 class HttpTransportTests(unittest.TestCase):
     def test_network_error_returns_000(self):
         class BrokenOpener:

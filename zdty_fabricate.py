@@ -12,7 +12,7 @@
 
 只生成 payload 不需要联网：
   python3 zdty_fabricate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
-真正覆盖提交（读取本目录 config.json 的 token/secret，并使用自带 cgapi 签名）：
+真正覆盖提交（读取本目录 config.json 的 token/secret，并使用纯 Python 签名）：
   python3 zdty_fabricate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
 注意：submit 会真实覆盖服务端该 sportId 的记录并把 checkStatus 重置为待审核。
 """
