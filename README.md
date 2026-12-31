@@ -5,8 +5,11 @@ A standalone Python tool for ZJU sports records. It runs on macOS, Linux, and Wi
 ## Install
 
 ```bash
-pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
+python3 -m playwright install chromium
 ```
+
+On Windows, use `py -3` for Python commands.
 
 ## Config
 
@@ -27,6 +30,12 @@ python3 zdty.py login
 ```
 
 The browser opens the ZJU login page. After login, the script saves token, secret, xh and exp into `config.json`.
+
+Alternative browser login mode:
+
+```bash
+python3 zdty.py login --manual
+```
 
 2. Check the login state:
 
@@ -82,6 +91,7 @@ python3 -m unittest discover -s tests
 - Each sportId maps to one record. `submit` updates that record.
 - Run `python3 zdty.py login` when the server returns `code 2001`.
 - Request signing, timestamp and submission use pure Python.
+- Use a trusted network for the HTTP API.
 
 ## License
 
