@@ -1,4 +1,4 @@
-# zdty-fabricate
+# ilikerunning
 
 A standalone Python tool for ZJU sports records. It runs on macOS, Linux, and Windows with Python 3.9+.
 
