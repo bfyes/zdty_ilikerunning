@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""简化入口：一两步完成登录/预览/提交。
+
+用法:
+  python3 zdty.py login [--manual]
+  python3 zdty.py check
+  python3 zdty.py show [sportId] [beginTime]
+  python3 zdty.py submit <sportId> [beginTime]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import zdty_fabricate as F
+import zdty_login as L
+import zdty_sign as S
+
+HERE = Path(__file__).resolve().parent
+CONFIG = HERE / "config.json"
+RECORDS = HERE / "records"
+
+
+def load_config():
+    if not CONFIG.exists():
+        return {}
+    try:
+        return json.loads(CONFIG.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def ensure_profile(cfg):
+    """Fill non-credential device fields with stable defaults if blank."""
+    changed = False
+    if not cfg.get("phone_version"):
+        cfg["phone_version"] = "iPhone14,3,27.2,00000000-0000-0000-0000-000000000000|6.0.3"
+        changed = True
+    if not cfg.get("imei"):
+        import hashlib
+        seed = (cfg.get("xh") or "zdty") + "|imei"
+        h = hashlib.sha1(seed.encode()).hexdigest().upper()
+        cfg["imei"] = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+        changed = True
+    if changed:
+        CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cfg
+
+
+def api_call(cfg, path_query):
+    S.configure(cfg["secret"], cfg["token"], imei=cfg.get("imei", ""))
+    code, body = S.signed_get(path_query)
+    try:
+        return json.loads(body)
+    except Exception:
+        raise SystemExit(f"服务端返回异常: {body[:200]!r}")
+
+
+def current_records(cfg):
+    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName=202601")
+    if d.get("code") != 200:
+        raise SystemExit(f"查询失败: code={d.get('code')} {d.get('message','')}")
+    return d.get("data") or []
+
+
+def find_begin(sport_id):
+    cfg = load_config()
+    if not (cfg.get("token") and cfg.get("secret") and cfg.get("xh")):
+        return None
+    try:
+        for x in current_records(cfg):
+            if x.get("sportId") == sport_id:
+                return x.get("beginTime")
+    except SystemExit:
+        pass
+    return None
+
+
+def parse_begin(value):
+    if value:
+        return F.parse_time(value)
+    return datetime.now(F.TZ) - timedelta(minutes=23)
+
+
+def cmd_login(args):
+    login_args = ["--config", str(CONFIG)]
+    if args.manual:
+        login_args.append("--manual")
+    rc = L.main(login_args)
+    if rc == 0:
+        ensure_profile(load_config())
+        print("可以继续: python3 zdty.py submit <sportId>")
+    return rc
+
+
+def cmd_check(_args):
+    cfg = load_config()
+    if not (cfg.get("token") and cfg.get("secret")):
+        print("未登录：先运行 python3 zdty.py login")
+        return 1
+    ensure_profile(cfg)
+    d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName=202601")
+    print("登录状态:", "有效" if d.get("code") == 200 else "失效", "code=", d.get("code"), d.get("message", ""))
+    if d.get("code") == 200:
+        items = d.get("data") or []
+        import collections
+        print("本学期记录:", len(items), dict(collections.Counter(x.get("checkStatus") for x in items)))
+    return 0 if d.get("code") == 200 else 1
+
+
+def _make(sport_id, begin, cfg):
+    cfg = ensure_profile(cfg)
+    if not cfg.get("xh"):
+        raise SystemExit("config 缺少 xh，请先登录")
+    return F.generate_record(
+        sport_id, begin,
+        athlete_name=cfg.get("athlete_name", ""),
+        xh=cfg.get("xh"), phone_version=cfg.get("phone_version"),
+    )
+
+
+def _print_summary(js):
+    print("sportId=%s %s → %s  %skm  步数 %s  步频 %s  配速 %s" % (
+        js["sportId"], js["beginTime"], js["endTime"], js["odometer"],
+        js["stepCount"], js["stepMinute"], js["avgPace"]))
+
+
+def cmd_show(args):
+    sid = args.sport_id or str(uuid.uuid4())
+    begin = parse_begin(args.begin or find_begin(sid))
+    cfg = load_config()
+    if not cfg:
+        cfg = {"xh": "", "phone_version": "", "athlete_name": "", "imei": ""}
+    js = _make(sid, begin, cfg)
+    RECORDS.mkdir(exist_ok=True)
+    out = RECORDS / f"{sid}.json"
+    out.write_text(json.dumps(js, ensure_ascii=False, indent=1), encoding="utf-8")
+    _print_summary(js)
+    print("已生成预览:", out)
+    return 0
+
+
+def cmd_submit(args):
+    cfg = load_config()
+    need = ["token", "secret", "xh"]
+    if any(not cfg.get(k) for k in need):
+        print("未登录：先运行 python3 zdty.py login")
+        return 1
+    begin_s = args.begin or find_begin(args.sport_id)
+    if not begin_s:
+        raise SystemExit("找不到该 sportId 的 beginTime；请用: python3 zdty.py submit <sportId> \"YYYY-MM-DD HH:MM:SS\"")
+    js = _make(args.sport_id, parse_begin(begin_s), cfg)
+    S.configure(cfg["secret"], cfg["token"], imei=cfg.get("imei", ""))
+    code, body = S.submit_savesports(js)
+    RECORDS.mkdir(exist_ok=True)
+    (RECORDS / f"{args.sport_id}.json").write_text(json.dumps(js, ensure_ascii=False, indent=1), encoding="utf-8")
+    _print_summary(js)
+    print("提交结果:", code, body[:500].decode("utf-8", "replace"))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="浙大体艺简化脚本")
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("login", help="打开浙大统一身份认证并保存登录状态")
+    p.add_argument("--manual", action="store_true", help="不装 Playwright，用默认浏览器手动粘贴")
+    p.set_defaults(func=cmd_login)
+
+    p = sub.add_parser("check", help="检查登录状态和本学期记录数量")
+    p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("show", help="本地生成预览，不提交")
+    p.add_argument("sport_id", nargs="?")
+    p.add_argument("begin", nargs="?")
+    p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser("submit", help="按已有 sportId 覆盖提交（自动查 beginTime）")
+    p.add_argument("sport_id")
+    p.add_argument("begin", nargs="?")
+    p.set_defaults(func=cmd_submit)
+
+    args = ap.parse_args(argv)
+    if not getattr(args, "cmd", None):
+        ap.print_help()
+        return 0
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

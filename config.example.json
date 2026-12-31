@@ -1,0 +1,8 @@
+{
+  "token": "<cgAuthorization>",
+  "secret": "<AuthModel.secret base64>",
+  "xh": "<学号>",
+  "phone_version": "<设备与版本，如 iPhone...|6.0.3>",
+  "athlete_name": "<姓名>",
+  "imei": "<imei>"
+}
