@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""打开浙大统一身份认证（CAS）并抓取浙大体艺登录凭证到 config.json。
+"""Open ZJU CAS in a browser and save the login token to config.json.
 
-两种模式：
-  1. 有 Playwright（推荐，自动抓取）：
-       pip install playwright
-       python3 -m playwright install chromium
-       python3 zdty_login.py --config config.json
-  2. 没有 Playwright / --manual：
-       python3 zdty_login.py --config config.json --manual
-     脚本会打开系统浏览器，你完成 CAS 登录后把页面源码中的 jwtToken
-     （或 getUserName 那一行的整段）粘贴回来。
+Playwright mode:
+  python3 zdty_login.py --config config.json
 
-本脚本不依赖浙大体艺 App；统一认证页面由浏览器正常完成（密码/验证码都由你输入）。
+Manual mode:
+  python3 zdty_login.py --config config.json --manual
+
+The browser handles the CAS page and credentials. After login the script
+extracts the token and writes config.json.
 """
 from __future__ import annotations
 
@@ -38,7 +35,7 @@ DEFAULT_CONFIG = HERE / "config.json"
 
 
 def parse_login_blob(blob: str, current_xh: str | None = None):
-    """从登录成功页 HTML 或 token 字符串中解析 (xh, token, secret, exp)。"""
+    """Parse (xh, token, secret, exp) from login page HTML or token text."""
     blob = blob.strip()
     token = None
     user = None
@@ -50,7 +47,7 @@ def parse_login_blob(blob: str, current_xh: str | None = None):
         if m:
             user, token = m.group(1), m.group(2)
     if not token:
-        # raw token pasted directly (JWT 3 parts + secret + timestamp)
+        # Raw JWT token: header.payload.sig + secret + timestamp
         cand = blob.strip()
         if cand.count(".") >= 4 and cand.rsplit(".", 1)[-1].isdigit() and cand.split(".")[-2].startswith("AAAA"):
             token = cand
@@ -207,8 +204,7 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
         ctx.on("page", attach)
         page = ctx.new_page()
         attach(page)
-        # 参考 Autovisor：只等导航 commit，不等页面所有资源 domcontentloaded，
-        # 否则 zjuam 某些静态资源慢时会一直转圈/超时。
+        # Wait for navigation commit so slow ZJU assets can finish loading.
         try:
             page.goto(CAS_URL, wait_until="commit", timeout=30000)
         except Exception as e:

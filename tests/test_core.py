@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Offline tests: no network, no token, no real account required."""
+"""Offline tests with synthetic data."""
 import json
 import os
 import sys
@@ -43,7 +43,7 @@ class GenerateRecordTests(unittest.TestCase):
         self.assertGreaterEqual(len(js["coordinate"]), 400)
         self.assertEqual(js["coordinate"][0]["ac"], "30.000000")
         self.assertEqual(js["coordinate"][0]["d"], "0.000000")
-        # coordinates must be in the east stadium, not the west building area
+        # East stadium coordinate bounds.
         lats = [float(p["a"]) for p in js["coordinate"]]
         lons = [float(p["o"]) for p in js["coordinate"]]
         self.assertTrue(30.303 <= min(lats) <= max(lats) <= 30.308)
@@ -88,7 +88,7 @@ class LoginParseTests(unittest.TestCase):
             self.assertFalse(p.exists())
             if os.name == "posix":
                 self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
-            # a second corrupt file in the same second gets its own backup name
+            # A second corrupt file in the same second gets its own backup name.
             p.write_text("{broken2", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 L.update_config(p, "xh2", "tok2", "sec2", "123")

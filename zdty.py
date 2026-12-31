@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""简化入口：一两步完成登录/预览/提交。
+"""Command-line entry point for login, preview and submission.
 
-用法:
+Usage:
   python3 zdty.py login [--manual]
   python3 zdty.py check
   python3 zdty.py show [sportId] [beginTime]
@@ -70,7 +70,7 @@ def save_config(cfg):
 
 
 def ensure_profile(cfg):
-    """Fill non-credential device fields with stable defaults if blank."""
+    """Fill blank device fields with stable defaults."""
     changed = False
     if not cfg.get("phone_version"):
         cfg["phone_version"] = "iPhone14,3,27.2,00000000-0000-0000-0000-000000000000|6.0.3"

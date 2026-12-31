@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""浙大体艺请求签名与提交（本地独立版，不依赖已安装 App）。
+"""Request signing and submission for ZJU sports records.
 
-只使用:
-  - Python 3 + pycryptodome
-  - config.json 中的 token/secret
-  - timestamp / sign 均为纯 Python 计算，无需 .so 或模拟器
+Uses Python 3, pycryptodome and token/secret from config.json.
+Timestamp and sign use pure Python.
 
-用法（由 zdty_fabricate.py 调用，也可直接测）:
-  python3 zdty_sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<学号>&tableName=202601'
+Usage:
+  python3 zdty_sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<student_id>&tableName=202601'
 """
 from __future__ import annotations
 
@@ -40,7 +38,7 @@ TOKEN = ""
 
 
 def configure(secret: str, token: str, imei: str = ""):
-    """Set AuthModel.secret / cgAuthorization token and derive the signing seed."""
+    """Configure secret, token and device identity, then derive the signing seed."""
     global SECRET, SEED, TOKEN, IMEI
     if not secret or not token:
         raise ValueError("secret/token required")
@@ -53,7 +51,7 @@ def configure(secret: str, token: str, imei: str = ""):
 
 
 class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Follow redirects only while scheme, host and port stay identical."""
+    """Keep redirects on the same scheme, host and port."""
 
     @staticmethod
     def _origin(url: str):
@@ -73,7 +71,7 @@ MASK64 = (1 << 64) - 1
 def pure_timestamp(ms: int) -> int:
     """Pure-Python equivalent of the native TSCAND timestamp.
 
-    The native library applies the SplitMix64 finalizer to the millisecond value:
+    SplitMix64 finalizer applied to the millisecond value:
       z = ms
       z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
       z = (z ^ (z >> 27)) * 0x94D049BB133111EB
@@ -88,7 +86,7 @@ def pure_timestamp(ms: int) -> int:
 def canonical_get(path_query: str) -> tuple[str, str]:
     """Return (path, canonical) for a GET path/query string.
 
-    Native uses path + sorted(key+value) with no '?' or '&'.
+    Canonical form: path + sorted key/value pairs.
     """
     path, _, q = path_query.partition("?")
     pairs = parse_qsl(q, keep_blank_values=True)
@@ -118,7 +116,7 @@ def make_headers(canon_input: str, ms: int):
 
 
 def pure_sign(canonical: str, ms: int) -> str:
-    """Pure-Python SHA256 sign used for large jsonsports payloads."""
+    """Pure-Python SHA256 sign for payloads."""
     if not SEED:
         raise RuntimeError("call configure() first")
     msg = SEED.encode() + canonical.encode() + struct.pack(">Q", ms) + SEED[::-1].encode()
@@ -131,7 +129,7 @@ def pure_sign(canonical: str, ms: int) -> str:
 
 def _http_request(url: str, *, method: str = "GET", headers: dict | None = None,
                   data: bytes | None = None, timeout: int = 30):
-    """Small urllib wrapper with clear HTTP status; returns ([status], body)."""
+    """Send an HTTP request and return ([status], body)."""
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     opener = urllib.request.build_opener(_SameOriginRedirectHandler())
     try:
@@ -148,7 +146,7 @@ def _http_request(url: str, *, method: str = "GET", headers: dict | None = None,
 
 
 def signed_get(path_query: str, timeout=30):
-    """Signed GET; returns ([http_status], response_body)."""
+    """Send a signed GET and return ([http_status], body)."""
     _, canonical = canonical_get(path_query)
     ms = int(time.time() * 1000)
     h = make_headers(canonical, ms)
@@ -156,7 +154,7 @@ def signed_get(path_query: str, timeout=30):
 
 
 def submit_savesports(js: dict, timeout=40):
-    """Encrypt jsonsports and POST /api/l/v7/savesports; returns ([http_status], body)."""
+    """Encrypt jsonsports, POST to savesports and return ([http_status], body)."""
     raw = json.dumps(js, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     key = SECRET[:16].encode()
     pad = 16 - len(raw) % 16

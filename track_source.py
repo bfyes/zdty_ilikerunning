@@ -6,35 +6,35 @@ from pathlib import Path
 from random import Random
 from xml.sax.saxutils import escape
 
-# 这四个点直接沿用原脚本的轨道边界坐标。
-# 下面所有轨迹都围绕这四个点来生成，不再引入新的地图或里程计算逻辑。
+# Stadium boundary coordinates (WGS84).
+# All generated points stay inside these boundaries.
 WEST_TOP = (30.307894, 120.077986)
 WEST_BOTTOM = (30.307257, 120.078065)
 EAST_TOP = (30.308093, 120.078836)
 EAST_BOTTOM = (30.307228, 120.079004)
 
-# 输出文件仍然放在 Downloads 目录，并带时间戳，避免覆盖历史结果。
+# Default output: timestamped GPX in Downloads.
 OUTPUT = Path.home() / "Downloads" / f"running_track_10laps_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.gpx"
 
-# 统一的随机种子入口。
-# 每次运行先生成一个新的基础种子，保证每次导出的轨迹都不一样；
-# 但在单次运行中，相同的种子派生路径仍然是可复现的。
+# Seed handling.
+# Derive a fresh base seed per run;
+# per-run seed derivation stays reproducible.
 BASE_SEED = Random().randint(0, 1_000_000)
 
-# 这里保留原脚本的平面投影方式。
-# 目的不是计算里程，而是把经纬度转成米制坐标，方便做平滑的随机扰动。
+# Local planar projection.
+# Convert lat/lon to meters for local jitter.
 M_PER_DEG_LAT = 111132.0
 AVG_LAT = sum(p[0] for p in (WEST_TOP, WEST_BOTTOM, EAST_TOP, EAST_BOTTOM)) / 4
 M_PER_DEG_LON = 111320.0 * cos(radians(AVG_LAT))
 
 
 def to_xy(lat: float, lon: float) -> tuple[float, float]:
-    # 以左上角为原点，把经纬度转换到局部平面坐标。
+    # WGS84 to local meters, origin at top-left.
     return ((lon - WEST_TOP[1]) * M_PER_DEG_LON, (lat - WEST_TOP[0]) * M_PER_DEG_LAT)
 
 
 def to_ll(x: float, y: float) -> tuple[float, float]:
-    # 将局部平面坐标再转回经纬度，供 GPX 输出使用。
+    # Local meters back to WGS84 for GPX output.
     return (WEST_TOP[0] + y / M_PER_DEG_LAT, WEST_TOP[1] + x / M_PER_DEG_LON)
 
 
@@ -59,23 +59,23 @@ def norm(a: tuple[float, float]) -> float:
 
 
 def unit(a: tuple[float, float]) -> tuple[float, float]:
-    # 用于把方向向量标准化，后面生成直线和圆弧时都要靠它。
+    # Normalize direction vectors.
     length = norm(a)
     return (a[0] / length, a[1] / length)
 
 
 def perp(a: tuple[float, float]) -> tuple[float, float]:
-    # 二维向量的垂直方向。
+    # Perpendicular 2D vector.
     return (-a[1], a[0])
 
 
 def lerp(a: tuple[float, float], b: tuple[float, float], t: float) -> tuple[float, float]:
-    # 在 a 和 b 之间做线性插值，t=0 时是 a，t=1 时是 b。
+    # Linear interpolation between a and b.
     return add(a, mul(sub(b, a), t))
 
 
 def point_rng(seed: int) -> Random:
-    # 每个点都用独立随机源，避免整段轨迹共享同一个随机状态。
+    # Independent RNG per point.
     return Random(seed)
 
 
@@ -87,13 +87,13 @@ def sample_straight(
     longitudinal_jitter_m: float,
     seed_offset: int,
 ) -> list[tuple[float, float]]:
-    # 采样直线段：先按等分点排布，再沿着前进方向和侧向分别添加扰动。
+    # Sample a straight segment with along/lateral jitter.
     pts: list[tuple[float, float]] = []
     tangent = unit(sub(end, start))
     normal = unit(perp(tangent))
 
     for i in range(count):
-        # 每个点的随机扰动都单独计算，保证噪声看起来更自然。
+        # Independent jitter per point.
         rng = point_rng(BASE_SEED + seed_offset + i)
         t = i / max(1, count - 1)
         base = lerp(start, end, t)
@@ -112,7 +112,7 @@ def sample_arc(
     radial_jitter_m: float,
     seed_offset: int,
 ) -> list[tuple[float, float]]:
-    # 采样弧线段：先摆成半圆，再给每个点一个独立的半径扰动。
+    # Sample a semicircle with independent radius jitter.
     pts: list[tuple[float, float]] = []
     chord = sub(end, start)
     chord_len = norm(chord)
@@ -127,7 +127,7 @@ def sample_arc(
         normal = mul(normal, -1.0)
 
     for i in range(count):
-        # 这里的弧线抖动也保持独立随机，避免每一圈过于规则。
+        # Independent arc jitter.
         rng = point_rng(BASE_SEED + seed_offset + i)
         t = i / max(1, count - 1)
         r = radius + rng.uniform(-radial_jitter_m, radial_jitter_m)
@@ -143,8 +143,8 @@ def sample_arc(
 
 
 def build_lap(lap_seed: int) -> list[tuple[float, float]]:
-    # 一圈由两段直线和两段半圆组成，顺序和原脚本保持一致。
-    # 这里不再额外做“尾巴补点”或“里程控制”之类的逻辑，只保留最核心的轨迹生成。
+    # One lap: two straights and two semicircles.
+    # Keep the core track generator.
     west_top_xy = to_xy(*WEST_TOP)
     west_bottom_xy = to_xy(*WEST_BOTTOM)
     east_top_xy = to_xy(*EAST_TOP)
@@ -192,21 +192,21 @@ def build_lap(lap_seed: int) -> list[tuple[float, float]]:
         )
     )
 
-    # 统一翻转方向，保证每圈输出顺序一致。
+    # Reverse direction for consistent lap order.
     return lap_points[::-1]
 
 
 def build_track() -> list[tuple[float, float]]:
-    # 固定跑 10 圈，不再暴露圈数、补点比例、下采样等额外开关。
+    # Fixed 10-lap run.
     total_laps = 10
 
     all_points: list[tuple[float, float]] = []
     for lap_index in range(total_laps):
-        # 每一圈使用不同的派生种子，这样圈与圈之间不会完全重合。
+        # Derive a seed per lap.
         all_points.extend(build_lap(lap_index * 10000))
 
-    # 对最终点位再做一次轻微扰动。
-    # 这一层仍然沿用原脚本的随机量：x 方向更小，y 方向略大。
+    # Apply a final small jitter.
+    # X jitter is smaller than Y jitter.
     adjusted: list[tuple[float, float]] = []
     for i, point in enumerate(all_points):
         rng = point_rng(BASE_SEED + 500000 + i)
@@ -214,7 +214,7 @@ def build_track() -> list[tuple[float, float]]:
         offset_y = rng.uniform(-2.0, 2.0)
         adjusted.append((point[0] + offset_x, point[1] + offset_y))
 
-    # 这里不做额外降采样，直接输出完整点列。
+    # Output the full point list.
     track: list[tuple[float, float]] = []
     for x, y in adjusted:
         lat, lon = to_ll(x, y)
@@ -224,7 +224,7 @@ def build_track() -> list[tuple[float, float]]:
 
 
 def main() -> None:
-    # 先生成轨迹，再组装成 GPX。
+    # Build the track, then assemble GPX.
     track = build_track()
     trkseg = "\n".join(
         f'      <trkpt lat="{lat:.8f}" lon="{lon:.8f}" />'

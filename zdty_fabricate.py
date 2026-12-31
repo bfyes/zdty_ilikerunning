@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""浙大体艺（ChingoItemZDTY 6.0.3）伪造运动记录生成器。
+"""ZJU sports record generator (ChingoItemZDTY 6.0.3).
 
-用途：
-  - 生成一份字段自洽、可被 /api/l/v7/savesports 接受的 jsonsports（覆盖已有 sportId）；
-  - 路程随机 3.00~3.20 km；配速、时长、步数/步频、分段配速、分钟速度、轨迹全部一致；
-  - 轨迹基于本地 generate_running_track_10laps.py 的东操场路线，做 WGS84→GCJ02 转换，
-    并按 seed 随机化：随机起点、方向、横向抖动、缩放、目标路程与配速；
-  - 相同 (sportId, beginTime, seed) → 完全相同的 jsonsports（可复现）；
-    不同 seed / sportId → 不同轨迹（不重复）。
+Generates a self-consistent jsonsports payload for an existing sportId.
+Route: east stadium, WGS84 to GCJ02. Seed controls start point, direction,
+scale, distance and pace.
 
-只生成 payload 不需要联网：
+Generate a local payload:
   python3 zdty_fabricate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
-真正覆盖提交（读取本目录 config.json 的 token/secret，并使用纯 Python 签名）：
+
+Submit and overwrite the record:
   python3 zdty_fabricate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
-注意：submit 会真实覆盖服务端该 sportId 的记录并把 checkStatus 重置为待审核。
 """
 from __future__ import annotations
 
@@ -33,17 +29,17 @@ TZ = timezone(timedelta(hours=8))
 XH = ""
 PHONE_VERSION = ""
 SCRIPT_PATH = str(Path(__file__).resolve().parent / "track_source.py")
-# 转换后东操场（高德 GCJ02）的中心近似值，仅用于缩放/平移的参考点
+# Approximate GCJ02 center of the east stadium for scaling and shifting.
 GCJ_CENTER = (30.30523, 120.08330)
 DIST_MIN_KM = 3.00
 DIST_MAX_KM = 3.20
 PACE_MIN_SEC = 400.0   # 6'40''/km
 PACE_MAX_SEC = 470.0   # 7'50''/km
-MEAN_POINT_JITTER_M = 0.35  # 额外高斯抖动（真实轨迹自身已有 1~3m 抖动）
+MEAN_POINT_JITTER_M = 0.35  # Extra Gaussian jitter in meters.
 _SCRIPT_MODULE = None
 
 
-# ---------- 坐标转换 ----------
+# ---------- Coordinates ----------
 _A = 6378245.0
 _EE = 0.00669342162296594323
 
@@ -65,7 +61,7 @@ def _tlon(x, y):
 
 
 def wgs84_to_gcj02(lat, lon):
-    """标准 WGS84 -> GCJ02（与 App/高德底图一致的东操场坐标）。"""
+    """Convert WGS84 to GCJ02 for the east stadium."""
     dlat = _tlat(lon - 105.0, lat - 35.0)
     dlon = _tlon(lon - 105.0, lat - 35.0)
     rad = math.radians(lat)
@@ -134,10 +130,10 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
                     target_km: float | None = None, pace_sec: float | None = None,
                     athlete_name: str = "", xh: str | None = None,
                     phone_version: str | None = None) -> dict:
-    """Generate one complete jsonsports dict.
+    """Generate a complete jsonsports dict.
 
-    Deterministic given (sport_id, begin_time, seed). Distance is randomized in
-    [3.00, 3.20] km unless target_km explicitly given (will be clamped).
+    Deterministic for a given (sport_id, begin_time, seed). Distance falls in
+    [3.00, 3.20] km by default. A supplied target_km is clamped to that range.
     """
     if isinstance(begin_time, datetime):
         begin_dt = begin_time.replace(tzinfo=TZ) if begin_time.tzinfo is None else begin_time.astimezone(TZ)
@@ -150,11 +146,11 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     # ---- core targets ----
     if target_km is None:
         target_km = round(rng.uniform(DIST_MIN_KM, DIST_MAX_KM), 2)
-        # 保证至少 3.00
+        # Start at 3.00 km or above
         target_km = max(DIST_MIN_KM, min(DIST_MAX_KM, target_km))
     target_km = max(DIST_MIN_KM, min(DIST_MAX_KM, float(target_km)))
     target_m = target_km * 1000.0
-    # ensure 3 full km splits even when target is exactly 3.00 (rounds to 3.00 either way)
+    # Keep three full kilometer splits for a 3.00 km target
     sample_target_m = max(target_m, 3003.0)
     xh_val = xh if xh is not None else XH
     phone_val = phone_version if phone_version is not None else PHONE_VERSION
@@ -164,27 +160,27 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
         pace_sec = rng.uniform(PACE_MIN_SEC, PACE_MAX_SEC)
     # duration: pace around 400-470 s/km → 1200-1457 s
     duration = int(round(target_km * pace_sec))
-    # keep realistic 2-45 min
+    # Keep runs within 2-45 minutes
     duration = max(120, min(2700, duration))
     begin_ms = int(begin_dt.timestamp() * 1000)
-    # ---- base route from local east-track script (WGS84), convert to GCJ02 ----
+    # ---- Base east-track route (WGS84), converted to GCJ02 ----
     G = _load_track_script()
     G.BASE_SEED = sd % 1_000_000
-    raw = G.build_track()  # list of (lat, lon) WGS84, 400 pts ≈ 10 laps
+    raw = G.build_track()  # (lat, lon) WGS84 points, about 10 laps
     gcj = [wgs84_to_gcj02(la, lo) for la, lo in raw]
 
     # ---- per-record variation: scale/lane shift, start point, direction ----
     c_lat, c_lon = GCJ_CENTER
-    scale = rng.uniform(0.97, 1.03)                    # 内外道/宽度变化
-    sh_lat = rng.uniform(-2.2, 2.2) / 111132.0           # 整体 ±1.2m
+    scale = rng.uniform(0.97, 1.03)                    # Lane width variation
+    sh_lat = rng.uniform(-2.2, 2.2) / 111132.0           # Overall offset in meters
     sh_lon = rng.uniform(-2.2, 2.2) / (111320.0 * math.cos(math.radians(c_lat)))
     scaled = [(c_lat + (la - c_lat) * scale + sh_lat,
                c_lon + (lo - c_lon) * scale + sh_lon) for la, lo in gcj]
-    # 10 laps in script -> 40 points per lap. Start within first lap.
+    # Ten laps at 40 points per lap; start within the first lap
     start_i = rng.randrange(0, 40)
     route = scaled[start_i:] + scaled[:start_i]
     if rng.random() < 0.5:
-        route = route[::-1]                              # 反向跑（部分记录）
+        route = route[::-1]                              # Reverse direction for some records
     # cumulative length along route
     cum = [0.0]
     for i in range(1, len(route)):
@@ -192,7 +188,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
                                          route[i][0], route[i][1]))
     # ---- sample count and speed profile ----
     N = max(3, int(round(duration / 2.0)) + 1)
-    # timestamps: ~2s interval with ±35ms jitter + 0~2 GPS gaps (6~11s) like real runs
+    # About 2 s intervals with ±35 ms jitter and 0-2 GPS gaps of 6-11 s
     dts = [2000 + rng.randint(-35, 35) for _ in range(N - 1)]
     n_gaps = rng.choices([0, 1, 2], weights=[0.35, 0.45, 0.20])[0]
     for _ in range(n_gaps):
@@ -204,7 +200,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     ts = [begin_ms]
     for d in dts:
         ts.append(ts[-1] + d)
-    # variable-speed multiplier; normalize to total distance fraction using actual dt
+    # Variable speed multiplier, normalized by the actual time delta
     phase = rng.uniform(0, 2 * math.pi)
     mult = []
     for i in range(N):
@@ -216,12 +212,12 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
         s.append(s[-1] + mult[i] * dts[i - 1])
     total_s = s[-1]
     dist_frac = [x / total_s for x in s]
-    # fixed jitter per point (meters, gaussian) so iterations are consistent
+    # Fixed Gaussian jitter per point for stable iterations
     j_lat = [rng.gauss(0, MEAN_POINT_JITTER_M) / 111132.0 for _ in range(N)]
     j_lon = [rng.gauss(0, MEAN_POINT_JITTER_M) / (111320.0 * math.cos(math.radians(c_lat))) for _ in range(N)]
     j_lat[0] = j_lon[0] = 0.0
 
-    # iterate trim so that ACTUAL chord-sum of sampled points ≈ target_m
+    # Trim iteratively until the chord-sum matches the target distance
     trim = sample_target_m
     last = None
     for _ in range(7):
@@ -243,7 +239,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
             break
         trim *= sample_target_m / da
     pts, da = last
-    # If convergence ended slightly low and 2-dec odometer falls below 3.00, nudge up once.
+    # Nudge upward when the rounded odometer lands below 3.00
     if da < 3002.5:
         trim *= 3003.5 / da
         pts = []
@@ -256,15 +252,15 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
             if i > 0:
                 da += haversine_m(pts[-1][0], pts[-1][1], la, lo)
             pts.append((la, lo))
-    # ---- timestamps (already built above) ----
+    # ---- Timestamps ----
     end_ms = ts[-1]
-    # ---- build coordinate array ----
+    # ---- Coordinate array ----
     coordinate = []
     da_acc = 0.0
-    # ac pattern matching 2025 real runs: first 30, next few random low, rest 14.245955
+    # Accelerometer pattern from 2025 runs: first 30 normal, a few low, then 14.245955
     ac_special = {1: f"{rng.uniform(2.5, 5.0):.6f}", 2: f"{rng.uniform(2.8, 6.0):.6f}",
                   3: f"{rng.uniform(3.0, 7.5):.6f}"}
-    # 1~3 random ac outliers later in the run (real tracks have 4~10 unique ac values)
+    # Add 1-3 late-run outliers; real tracks hold 4-10 unique values
     for _ in range(rng.randint(1, 3)):
         idx_ac = rng.randrange(20, max(21, N - 5))
         ac_special[idx_ac] = f"{rng.uniform(2.5, 15.0):.6f}"
@@ -290,7 +286,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
                            "da": f"{da_acc:.6f}", "v": "1", "st": "0", "sta": "0"})
     total_m = da_acc
     odometer = total_m / 1000.0
-    # ---- split pace (per-km split duration, not cumulative!) ----
+    # ---- Per-kilometer split pace (seconds per km) ----
     pace_list = []
     nk = 1
     prev_cross_t = 0.0
@@ -308,12 +304,12 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
             prev_cross_t = t_cross_sec
             pace_list.append({"km": str(nk), "t": fmt_pace(seg)})
             nk += 1
-    # ---- minute speeds (km/h) ----
+    # ---- Minute speeds (km/h) ----
     minute = []
     for mn in range(1, int(duration // 60) + 2):
         lo_s = (mn - 1) * 60
         hi_s = min(mn * 60, duration)
-        # linear interpolation of cumulative distance at time sec
+        # Linear interpolation of cumulative distance at each second
         def da_at(sec):
             target_t = begin_ms + sec * 1000.0
             for j in range(1, N):
@@ -323,10 +319,10 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
             return float(coordinate[-1]["da"])
         kmh = (da_at(hi_s) - da_at(lo_s)) / 1000.0 * 3600.0 / max(1.0, hi_s - lo_s)
         minute.append({"min": str(mn), "v": f"{kmh:.6f}"})
-    # ---- derived fields ----
+    # ---- Derived fields ----
     avg_speed = odometer / (duration / 3600.0)
     avg_pace_sec = duration / odometer if odometer > 0 else 0
-    step_rate = rng.uniform(105.0, 119.0)          # 60-120 allowed
+    step_rate = rng.uniform(105.0, 119.0)          # Cadence range: 60-120 steps/min
     step_count = int(round(step_rate * duration / 60.0))
     step_minute = step_count / (duration / 60.0)
     max_speed = max(float(p["s"]) for p in coordinate)
@@ -355,7 +351,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
 
 
 def _sign_and_submit(js: dict, config: dict):
-    """Submit jsonsports to /api/l/v7/savesports using bundled zdty_sign.py."""
+    """Submit jsonsports through the local zdty_sign module."""
     import zdty_sign as S
     S.configure(config["secret"], config["token"], imei=config.get("imei", ""))
     return S.submit_savesports(js)
@@ -386,7 +382,7 @@ def main(argv=None):
     if args.begin:
         begin = parse_time(args.begin)
     else:
-        # default: now minus a realistic run duration (for preview only)
+        # Preview start: now minus a typical run duration
         begin = datetime.now(TZ) - timedelta(minutes=23)
     js = generate_record(sid, begin, seed=args.seed, target_km=args.target_km,
                          pace_sec=args.pace, athlete_name=args.name or cfg.get("athlete_name", ""),
