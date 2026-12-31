@@ -155,7 +155,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     xh_val = xh if xh is not None else XH
     phone_val = phone_version if phone_version is not None else PHONE_VERSION
     if not xh_val or not phone_val:
-        raise ValueError("xh/phone_version 不能为空：请在 config.json 或参数里提供")
+        raise ValueError("Provide xh and phone_version in config.json or CLI options")
     if pace_sec is None:
         pace_sec = rng.uniform(PACE_MIN_SEC, PACE_MAX_SEC)
     # duration: pace around 400-470 s/km → 1200-1457 s
@@ -358,17 +358,17 @@ def _sign_and_submit(js: dict, config: dict):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="浙大体艺完美运动记录生成器（GCJ02 东操场轨迹）")
-    ap.add_argument("--sport-id", default=None, help="要覆盖的 sportId；不给则随机生成一个")
-    ap.add_argument("--begin", default=None, help='开始时间 "YYYY-MM-DD HH:MM:SS"；不给则用当前时间')
-    ap.add_argument("--seed", type=int, default=None, help="显式种子；缺省由 sportId+begin 派生（稳定且每条不同）")
-    ap.add_argument("--target-km", type=float, default=None, help="目标路程 km（限制在 3.00~3.20）")
-    ap.add_argument("--pace", type=float, default=None, help="目标配速 秒/公里（默认随机 400~470）")
-    ap.add_argument("--name", default=None, help="姓名；缺省读 config.json 的 athlete_name")
+    ap = argparse.ArgumentParser(description="ZJU sports record generator (GCJ02 east stadium track)")
+    ap.add_argument("--sport-id", default=None, help="sportId to overwrite; a random UUID is used when omitted")
+    ap.add_argument("--begin", default=None, help='Start time "YYYY-MM-DD HH:MM:SS"; default is the current time')
+    ap.add_argument("--seed", type=int, default=None, help="Explicit seed; default derived from sportId+begin (stable and unique)")
+    ap.add_argument("--target-km", type=float, default=None, help="Target distance in km (3.00-3.20)")
+    ap.add_argument("--pace", type=float, default=None, help="Target pace in seconds/km (random 400-470 by default)")
+    ap.add_argument("--name", default=None, help="Athlete name; default from config.json athlete_name")
     ap.add_argument("--config", default=str(Path(__file__).resolve().parent / "config.json"),
-                    help="包含 token/secret/xh/phone_version/athlete_name 的 JSON")
-    ap.add_argument("--out", default=None, help="输出 jsonsports JSON 的路径")
-    ap.add_argument("--submit", action="store_true", help="真正 POST 覆盖提交（注意修改服务端）")
+                    help="JSON config with token/secret/xh/phone_version/athlete_name")
+    ap.add_argument("--out", default=None, help="Output path for the jsonsports JSON")
+    ap.add_argument("--submit", action="store_true", help="POST and overwrite the server record")
     args = ap.parse_args(argv)
 
     cfg = {}
@@ -376,7 +376,7 @@ def main(argv=None):
     if cfg_path.exists():
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     elif args.submit:
-        ap.error("--submit 需要 --config 指向包含 token/secret 的 JSON")
+        ap.error("--submit requires --config with token and secret")
 
     sid = args.sport_id or str(uuid.uuid4())
     if args.begin:

@@ -52,15 +52,15 @@ def parse_login_blob(blob: str, current_xh: str | None = None):
         if cand.count(".") >= 4 and cand.rsplit(".", 1)[-1].isdigit() and cand.split(".")[-2].startswith("AAAA"):
             token = cand
     if not token:
-        raise ValueError("未找到 jwtToken / getUserName 凭据")
+        raise ValueError("jwtToken / getUserName data required")
     parts = token.split(".")
     if len(parts) < 5 or not parts[-1].isdigit():
-        raise ValueError("token 格式不符（应为 JWT.secret.timestamp 共 5 段）")
+        raise ValueError("Token format: 5 segments (JWT.secret.timestamp)")
     cg = ".".join(parts[:-2])
     secret = parts[-2]
     exp = parts[-1]
     if not secret.startswith("AAAA"):
-        raise ValueError("secret 段不以 AAAA 开头，可能复制不完整")
+        raise ValueError("Secret prefix: AAAA; copy the full value")
     if not user:
         m = re.search(r"['\"]username['\"]\s*:\s*['\"]([^'\"]+)['\"]", blob)
         user = m.group(1) if m else None
@@ -96,7 +96,7 @@ def _load_existing_config(path: Path) -> dict:
                 pass
         except Exception:
             backup = None
-        raise SystemExit(f"config 无法解析（{e}），已备份到 {backup}")
+        raise SystemExit(f"Config parse error ({e}); backup saved to {backup}")
 
 
 def _write_config_atomic(path: Path, cfg: dict):
@@ -132,31 +132,31 @@ def update_config(path: Path, xh: str, token: str, secret: str, exp: str):
     cfg.setdefault("phone_version", "")
     cfg.setdefault("athlete_name", "")
     _write_config_atomic(path, cfg)
-    print("已写入", path)
+    print("Saved", path)
 
 
 def _manual(config: Path, current_xh: str | None):
-    print("正在打开系统默认浏览器到浙大统一身份认证…")
+    print("Opening ZJU CAS in the system browser...")
     try:
         webbrowser.open(CAS_URL, new=1)
     except Exception as e:
-        print("无法自动打开浏览器：", e)
-    print("\n请完成登录；登录成功后页面会跳到 cgapp-server/cas/appLogin。")
-    print("在该页面按 Ctrl+U (Windows) 或 Cmd+Option+U (Mac) 查看源码，")
-    print("找到含 jwtToken 或 getUserName 的那一行，整行复制粘贴到下面，回车结束：\n")
+        print("Browser launch error:", e)
+    print("\nComplete the ZJU login. After success the page will redirect to cgapp-server/cas/appLogin.")
+    print("Press Ctrl+U (Windows) or Cmd+Option+U (Mac) to view the page source.")
+    print("Copy the full line containing jwtToken or getUserName, paste it below and press Enter:\n")
     blob = sys.stdin.read()
     xh, token, secret, exp = parse_login_blob(blob, current_xh)
     update_config(config, xh, token, secret, exp)
-    print("登录凭证已保存")
+    print("Login credentials saved")
 
 
 def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
-        print("未安装 Playwright：", e)
-        print("可执行: python3 -m pip install -r requirements.txt")
-        print("或者运行: python3 zdty_login.py --manual")
+        print("Playwright required:", e)
+        print("Install: python3 -m pip install -r requirements.txt")
+        print("Manual mode: python3 zdty_login.py --manual")
         return 2
 
     state = {"result": None, "closed": False, "debug": False}
@@ -166,11 +166,11 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
             return
         try:
             state["result"] = parse_login_blob(blob, current_xh)
-            print("捕获到登录凭证", tag, flush=True)
+            print("Login credentials captured:", tag, flush=True)
         except Exception:
             if "jwtToken" in blob or "getUserName" in blob:
                 state["debug"] = True
-                print("响应中出现了 jwtToken/getUserName，但格式未识别:", tag, "len=", len(blob), flush=True)
+                print("jwtToken/getUserName found; token shape mismatch:", tag, "len=", len(blob), flush=True)
 
     def attach(page):
         def on_response(resp):
@@ -183,7 +183,7 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
             except Exception:
                 pass
         def on_close(_):
-            print("页面已关闭", flush=True)
+            print("Page closed", flush=True)
         page.on("response", on_response)
         page.on("close", on_close)
 
@@ -193,12 +193,12 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
         for kwargs in ({"channel": "chrome"}, {}, {"channel": "msedge"}):
             try:
                 browser = p.chromium.launch(headless=False, args=["--start-maximized"], **kwargs)
-                print("已启动浏览器:", kwargs.get("channel", "chromium"), flush=True)
+                print("Browser started:", kwargs.get("channel", "chromium"), flush=True)
                 break
             except Exception as e:
                 last_err = e
         if browser is None:
-            print("无法启动浏览器：", last_err)
+            print("Browser launch error:", last_err)
             return 2
         ctx = browser.new_context(viewport=None)
         ctx.on("page", attach)
@@ -208,13 +208,13 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
         try:
             page.goto(CAS_URL, wait_until="commit", timeout=30000)
         except Exception as e:
-            print("页面导航未完成，但仍会继续等待登录:", e, flush=True)
-        print("浏览器已打开 CAS；请完成登录（学号/密码/验证码），脚本会自动抓取…", flush=True)
+            print("Navigation commit timeout; waiting for login:", e, flush=True)
+        print("CAS page opened. Complete the ZJU login (student ID, password, code); the script will capture the token automatically...", flush=True)
         deadline = time.time() + timeout
         while time.time() < deadline and not state["result"]:
             pages = [pg for pg in ctx.pages if not pg.is_closed()]
             if not pages:
-                print("浏览器页面已全部关闭，停止等待", flush=True)
+                print("Browser pages closed; capture stopped", flush=True)
                 break
             for pg in pages:
                 try:
@@ -232,19 +232,19 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
         except Exception:
             pass
         if not state["result"]:
-            print("未捕获到登录凭证（浏览器关闭或超时）")
+            print("Login capture result: empty (browser closed or timeout)")
             return 3
         xh, token, secret, exp = state["result"]
         update_config(config, xh, token, secret, exp)
-        print("登录成功，已保存到", config)
+        print("Login succeeded; saved to", config)
         return 0
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="浙大体艺独立 CAS 登录助手（无 GUI 窗口，仅唤起浏览器）")
+    ap = argparse.ArgumentParser(description="ZJU CAS browser login helper (CLI)")
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
-    ap.add_argument("--manual", action="store_true", help="不用 Playwright，用默认浏览器+手动粘贴源码")
-    ap.add_argument("--token-string", default=None, help="直接给 jwtToken 字符串/含 token 的 HTML，解析后保存退出")
+    ap.add_argument("--manual", action="store_true", help="Use the system browser and paste the token manually")
+    ap.add_argument("--token-string", default=None, help="Parse a jwtToken string or token HTML, save it and exit")
     ap.add_argument("--timeout", type=int, default=900)
     a = ap.parse_args(argv)
     config = Path(a.config)
@@ -254,7 +254,7 @@ def main(argv=None):
     if a.token_string is not None:
         xh, token, secret, exp = parse_login_blob(a.token_string, current_xh)
         update_config(config, xh, token, secret, exp)
-        print("已解析并保存登录凭证")
+        print("Token parsed and saved")
         return 0
     if a.manual:
         _manual(config, current_xh)
