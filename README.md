@@ -85,7 +85,7 @@ python3 -m unittest discover -s tests
 
 ## Notes
 
-- Default distance: 3.00–3.20 km. Default pace: 6'40''–7'50''/km.
+- Default distance: 3.00–3.20 km. Default pace: 6'40''–7'50''/km. Cadence: 132–148 steps/min with small per-record jitter.
 - The track uses the east stadium in GCJ-02.
 - `submit` sends the record with `isValid=1` and `checkStatus=0`. The server review runs later.
 - Each sportId maps to one record. `submit` updates that record.

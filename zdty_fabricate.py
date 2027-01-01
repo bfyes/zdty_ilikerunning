@@ -35,6 +35,9 @@ DIST_MIN_KM = 3.00
 DIST_MAX_KM = 3.20
 PACE_MIN_SEC = 400.0   # 6'40''/km
 PACE_MAX_SEC = 470.0   # 7'50''/km
+STEP_RATE_MIN = 132.0  # steps per minute
+STEP_RATE_MAX = 148.0  # steps per minute
+STEP_COUNT_JITTER = 5  # extra steps per record
 MEAN_POINT_JITTER_M = 0.35  # Extra Gaussian jitter in meters.
 _SCRIPT_MODULE = None
 
@@ -322,8 +325,9 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     # ---- Derived fields ----
     avg_speed = odometer / (duration / 3600.0)
     avg_pace_sec = duration / odometer if odometer > 0 else 0
-    step_rate = rng.uniform(105.0, 119.0)          # Cadence range: 60-120 steps/min
-    step_count = int(round(step_rate * duration / 60.0))
+    step_rate = rng.uniform(STEP_RATE_MIN, STEP_RATE_MAX)
+    step_jitter = rng.uniform(-STEP_COUNT_JITTER, STEP_COUNT_JITTER)
+    step_count = int(round(step_rate * duration / 60.0 + step_jitter))
     step_minute = step_count / (duration / 60.0)
     max_speed = max(float(p["s"]) for p in coordinate)
     calorie = odometer * rng.uniform(64.0, 70.0)

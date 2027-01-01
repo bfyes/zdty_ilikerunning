@@ -37,8 +37,9 @@ class GenerateRecordTests(unittest.TestCase):
         self.assertEqual(js["sportImages"], "")
         self.assertGreaterEqual(float(js["odometer"]), 3.00)
         self.assertLessEqual(float(js["odometer"]), 3.20)
-        self.assertGreaterEqual(float(js["stepMinute"]), 60.0)
-        self.assertLessEqual(float(js["stepMinute"]), 120.0)
+        self.assertGreaterEqual(float(js["stepMinute"]), 125.0)
+        self.assertLessEqual(float(js["stepMinute"]), 155.0)
+        self.assertGreaterEqual(int(js["stepCount"]), 2500)
         self.assertEqual(len(js["pace"]), 3)
         self.assertGreaterEqual(len(js["coordinate"]), 400)
         self.assertEqual(js["coordinate"][0]["ac"], "30.000000")
@@ -58,6 +59,8 @@ class GenerateRecordTests(unittest.TestCase):
                               seed=124, xh="xh", phone_version="pv")
         self.assertEqual(a["coordinate"], b["coordinate"])
         self.assertNotEqual(a["coordinate"], c["coordinate"])
+        self.assertEqual(a["stepCount"], b["stepCount"])
+        self.assertNotEqual(a["stepCount"], c["stepCount"])
 
 
 class LoginParseTests(unittest.TestCase):
