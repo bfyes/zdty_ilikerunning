@@ -12,8 +12,8 @@ from datetime import datetime
 from pathlib import Path
 
 import zdty
-import zdty_fabricate as F
-import zdty_sign as S
+import generate as F
+import sign as S
 
 HERE = Path(__file__).resolve().parent
 RECORDS = HERE / "records"

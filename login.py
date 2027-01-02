@@ -3,10 +3,10 @@
 """Open ZJU CAS in a browser and save the login token to config.json.
 
 Playwright mode:
-  python3 zdty_login.py --config config.json
+  python3 login.py --config config.json
 
 Manual mode:
-  python3 zdty_login.py --config config.json --manual
+  python3 login.py --config config.json --manual
 
 The browser handles the CAS page and credentials. After login the script
 extracts the token and writes config.json.
@@ -156,7 +156,7 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
     except Exception as e:
         print("Playwright required:", e)
         print("Install: python3 -m pip install -r requirements.txt")
-        print("Manual mode: python3 zdty_login.py --manual")
+        print("Manual mode: python3 login.py --manual")
         return 2
 
     state = {"result": None, "closed": False, "debug": False}

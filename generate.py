@@ -7,10 +7,10 @@ Route: east stadium, WGS84 to GCJ02. Seed controls start point, direction,
 scale, distance and pace.
 
 Generate a local payload:
-  python3 zdty_fabricate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
+  python3 generate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
 
 Submit and overwrite the record:
-  python3 zdty_fabricate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
+  python3 generate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from pathlib import Path
 TZ = timezone(timedelta(hours=8))
 XH = ""
 PHONE_VERSION = ""
-SCRIPT_PATH = str(Path(__file__).resolve().parent / "track_source.py")
+SCRIPT_PATH = str(Path(__file__).resolve().parent / "track.py")
 # Approximate GCJ02 center of the east stadium for scaling and shifting.
 GCJ_CENTER = (30.30523, 120.08330)
 DIST_MIN_KM = 3.00
@@ -355,8 +355,8 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
 
 
 def _sign_and_submit(js: dict, config: dict):
-    """Submit jsonsports through the local zdty_sign module."""
-    import zdty_sign as S
+    """Submit jsonsports through the local sign module."""
+    import sign as S
     S.configure(config["secret"], config["token"], imei=config.get("imei", ""))
     return S.submit_savesports(js)
 

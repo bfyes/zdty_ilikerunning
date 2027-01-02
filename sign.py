@@ -6,7 +6,7 @@ Uses Python 3, pycryptodome and token/secret from config.json.
 Timestamp and sign use pure Python.
 
 Usage:
-  python3 zdty_sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<student_id>&tableName=202601'
+  python3 sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<student_id>&tableName=202601'
 """
 from __future__ import annotations
 

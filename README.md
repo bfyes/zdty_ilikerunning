@@ -24,7 +24,7 @@ Fields:
 ## Interactive CLI
 
 ```bash
-python3 interactive.py
+python3 run.py
 ```
 
 The interactive menu uses English and provides:
@@ -64,12 +64,12 @@ python3 -m unittest discover -s tests
 
 ## Files
 
-- `interactive.py` — English interactive CLI
+- `run.py` — English interactive CLI
 - `zdty.py` — command-line entry point: `login`, `check`, `show`, `submit`
-- `zdty_fabricate.py` — record generator
-- `zdty_sign.py` — request signing and submission
-- `zdty_login.py` — ZJU CAS browser login
-- `track_source.py` — track source data
+- `generate.py` — record generator
+- `sign.py` — request signing and submission
+- `login.py` — ZJU CAS browser login
+- `track.py` — track source data
 - `tests/` — offline tests
 - `config.example.json` — config template
 

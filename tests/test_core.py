@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import zdty
-import zdty_fabricate as F
-import zdty_login as L
-import zdty_sign as S
+import generate as F
+import login as L
+import sign as S
 
 
 FAKE_TOKEN = (
@@ -184,7 +184,7 @@ class PureTimestampTests(unittest.TestCase):
 
 class NoEmulatorDependencyTests(unittest.TestCase):
     def test_runtime_module_has_no_emulator_symbols(self):
-        src = (ROOT / "zdty_sign.py").read_text(encoding="utf-8")
+        src = (ROOT / "sign.py").read_text(encoding="utf-8")
         self.assertIn("def pure_timestamp", src)
         for needle in ("emu_sign", "emulate_cgapi", "import unicorn", "pyelftools"):
             self.assertNotIn(needle, src)

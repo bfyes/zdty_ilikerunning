@@ -19,9 +19,9 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import zdty_fabricate as F
-import zdty_login as L
-import zdty_sign as S
+import generate as F
+import login as L
+import sign as S
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "config.json"
