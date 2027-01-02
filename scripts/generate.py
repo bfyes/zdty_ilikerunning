@@ -33,11 +33,13 @@ SCRIPT_PATH = str(Path(__file__).resolve().parent / "track.py")
 # Approximate GCJ02 center of the east stadium for scaling and shifting.
 GCJ_CENTER = (30.30523, 120.08330)
 DIST_MIN_KM = 3.00
-DIST_MAX_KM = 3.20
-PACE_MIN_SEC = 400.0   # 6'40''/km
-PACE_MAX_SEC = 470.0   # 7'50''/km
-STEP_RATE_MIN = 132.0  # steps per minute
-STEP_RATE_MAX = 148.0  # steps per minute
+DIST_MAX_KM = 3.00
+PACE_MIN_SEC = 432.0   # 7'12''/km
+PACE_MAX_SEC = 460.0   # 7'40''/km
+STEP_RATE_MEAN = 131.6  # steps per minute
+STEP_RATE_SD = 2.5
+STEP_RATE_MIN = 128.0
+STEP_RATE_MAX = 134.0
 STEP_COUNT_JITTER = 5  # extra steps per record
 MEAN_POINT_JITTER_M = 0.35  # Extra Gaussian jitter in meters.
 _SCRIPT_MODULE = None
@@ -137,7 +139,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     """Generate a complete jsonsports dict.
 
     Deterministic for a given (sport_id, begin_time, seed). Distance falls in
-    [3.00, 3.20] km by default. A supplied target_km is clamped to that range.
+    3.00 km by default. A supplied target_km is clamped to that range.
     """
     if isinstance(begin_time, datetime):
         begin_dt = begin_time.replace(tzinfo=TZ) if begin_time.tzinfo is None else begin_time.astimezone(TZ)
@@ -326,7 +328,7 @@ def generate_record(sport_id: str, begin_time: str | datetime, *, seed=None,
     # ---- Derived fields ----
     avg_speed = odometer / (duration / 3600.0)
     avg_pace_sec = duration / odometer if odometer > 0 else 0
-    step_rate = rng.uniform(STEP_RATE_MIN, STEP_RATE_MAX)
+    step_rate = max(STEP_RATE_MIN, min(STEP_RATE_MAX, rng.gauss(STEP_RATE_MEAN, STEP_RATE_SD)))
     step_jitter = rng.uniform(-STEP_COUNT_JITTER, STEP_COUNT_JITTER)
     step_count = int(round(step_rate * duration / 60.0 + step_jitter))
     step_minute = step_count / (duration / 60.0)
@@ -367,8 +369,8 @@ def main(argv=None):
     ap.add_argument("--sport-id", default=None, help="sportId to overwrite; a random UUID is used when omitted")
     ap.add_argument("--begin", default=None, help='Start time "YYYY-MM-DD HH:MM:SS"; default is the current time')
     ap.add_argument("--seed", type=int, default=None, help="Explicit seed; default derived from sportId+begin (stable and unique)")
-    ap.add_argument("--target-km", type=float, default=None, help="Target distance in km (3.00-3.20)")
-    ap.add_argument("--pace", type=float, default=None, help="Target pace in seconds/km (random 400-470 by default)")
+    ap.add_argument("--target-km", type=float, default=None, help="Target distance in km (3.00 by default)")
+    ap.add_argument("--pace", type=float, default=None, help="Target pace in seconds/km (random 432-460 by default)")
     ap.add_argument("--name", default=None, help="Athlete name; default from config.json athlete_name")
     ap.add_argument("--config", default=str(ROOT / "config.json"),
                     help="JSON config with token/secret/xh/phone_version/athlete_name")
