@@ -37,7 +37,7 @@ class GenerateRecordTests(unittest.TestCase):
         )
         self.assertEqual(js["sportImages"], "")
         self.assertGreaterEqual(float(js["odometer"]), 3.00)
-        self.assertLessEqual(float(js["odometer"]), 3.05)
+        self.assertLessEqual(float(js["odometer"]), 3.10)
         self.assertGreaterEqual(float(js["stepMinute"]), 125.0)
         self.assertLessEqual(float(js["stepMinute"]), 135.0)
         self.assertGreaterEqual(int(js["stepCount"]), 2700)
