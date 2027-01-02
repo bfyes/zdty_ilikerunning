@@ -22,9 +22,9 @@ import login as L
 import sign as S
 
 
-FAKE_XH = "2026000001"
+FAKE_XH = "3270000001"
 FAKE_TOKEN = (
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyMDI2MDAwMDAxIn0.sig."
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIzMjcwMDAwMDAxIn0.sig."
     "AAAANJT+3GLDX5H5U6bYC3KzSWsA9a9pINrxDtOsjLTWY7rS6ndkSOClNrM0FbJ5fzsOA==."
     "1799500000000"
 )
