@@ -7,10 +7,10 @@ Route: east stadium, WGS84 to GCJ02. Seed controls start point, direction,
 scale, distance and pace.
 
 Generate a local payload:
-  python3 generate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
+  python3 scripts/generate.py --sport-id UUID --begin "2026-11-12 15:09:26" --out record.json
 
 Submit and overwrite the record:
-  python3 generate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
+  python3 scripts/generate.py --config config.json --sport-id UUID --begin "2026-11-12 15:09:26" --submit
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from pathlib import Path
 TZ = timezone(timedelta(hours=8))
 XH = ""
 PHONE_VERSION = ""
+ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = str(Path(__file__).resolve().parent / "track.py")
 # Approximate GCJ02 center of the east stadium for scaling and shifting.
 GCJ_CENTER = (30.30523, 120.08330)
@@ -369,7 +370,7 @@ def main(argv=None):
     ap.add_argument("--target-km", type=float, default=None, help="Target distance in km (3.00-3.20)")
     ap.add_argument("--pace", type=float, default=None, help="Target pace in seconds/km (random 400-470 by default)")
     ap.add_argument("--name", default=None, help="Athlete name; default from config.json athlete_name")
-    ap.add_argument("--config", default=str(Path(__file__).resolve().parent / "config.json"),
+    ap.add_argument("--config", default=str(ROOT / "config.json"),
                     help="JSON config with token/secret/xh/phone_version/athlete_name")
     ap.add_argument("--out", default=None, help="Output path for the jsonsports JSON")
     ap.add_argument("--submit", action="store_true", help="POST and overwrite the server record")

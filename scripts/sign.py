@@ -6,7 +6,7 @@ Uses Python 3, pycryptodome and token/secret from config.json.
 Timestamp and sign use pure Python.
 
 Usage:
-  python3 sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<student_id>&tableName=202601'
+  python3 scripts/sign.py --config config.json --get '/api/l/v7/sportlist?type=1&xh=<student_id>&tableName=202601'
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from Crypto.Cipher import AES
 
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 BASE = "http://tyys.zju.edu.cn/cgapp-server"
 APP_KEY = "azk3t4jrcfm5772t"
 IMEI = ""
@@ -186,7 +186,7 @@ def load_config(path: str | Path):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default=str(HERE / "config.json"))
+    ap.add_argument("--config", default=str(ROOT / "config.json"))
     ap.add_argument("--get", default=None, help="signed GET path_query for testing")
     a = ap.parse_args()
     load_config(a.config)

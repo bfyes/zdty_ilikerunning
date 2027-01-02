@@ -17,7 +17,7 @@ Copy `config.example.json` to `config.json`. `config.json` stays local and is ig
 
 Fields:
 
-- `token`, `secret`, `xh`, `exp` — filled by `python3 zdty.py login`
+- `token`, `secret`, `xh`, `exp` — filled by `python3 scripts/zdty.py login`
 - `tableName` — current term value, e.g. `202601`
 - `phone_version`, `athlete_name`, `imei` — your device and profile values
 
@@ -47,11 +47,11 @@ Record output includes id, beginTime, status, stepCount, stepMinute, odometer an
 ## Direct Commands
 
 ```bash
-python3 zdty.py login
-python3 zdty.py check
-python3 zdty.py submit <sportId>
-python3 zdty.py submit <sportId> "YYYY-MM-DD HH:MM:SS"
-python3 zdty.py show
+python3 scripts/zdty.py login
+python3 scripts/zdty.py check
+python3 scripts/zdty.py submit <sportId>
+python3 scripts/zdty.py submit <sportId> "YYYY-MM-DD HH:MM:SS"
+python3 scripts/zdty.py show
 ```
 
 Use the sportId issue time for a new sportId. Submit after the exercise duration ends.
@@ -65,11 +65,11 @@ python3 -m unittest discover -s tests
 ## Files
 
 - `run.py` — English interactive CLI
-- `zdty.py` — command-line entry point: `login`, `check`, `show`, `submit`
-- `generate.py` — record generator
-- `sign.py` — request signing and submission
-- `login.py` — ZJU CAS browser login
-- `track.py` — track source data
+- `scripts/zdty.py` — command-line entry point: `login`, `check`, `show`, `submit`
+- `scripts/generate.py` — record generator
+- `scripts/sign.py` — request signing and submission
+- `scripts/login.py` — ZJU CAS browser login
+- `scripts/track.py` — track source data
 - `tests/` — offline tests
 - `config.example.json` — config template
 
@@ -79,7 +79,7 @@ python3 -m unittest discover -s tests
 - The track uses the east stadium in GCJ-02.
 - `submit` sends the record with `isValid=1` and `checkStatus=0`. The server review runs later.
 - Each sportId maps to one record. `submit` updates that record.
-- Run `python3 zdty.py login` when the server returns `code 2001`.
+- Run `python3 scripts/zdty.py login` when the server returns `code 2001`.
 - Use a trusted network for the HTTP API.
 - Request signing, timestamp and submission use pure Python.
 

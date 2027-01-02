@@ -12,8 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+SCRIPTS = ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
 import zdty
 import generate as F
@@ -184,7 +185,7 @@ class PureTimestampTests(unittest.TestCase):
 
 class NoEmulatorDependencyTests(unittest.TestCase):
     def test_runtime_module_has_no_emulator_symbols(self):
-        src = (ROOT / "sign.py").read_text(encoding="utf-8")
+        src = (SCRIPTS / "sign.py").read_text(encoding="utf-8")
         self.assertIn("def pure_timestamp", src)
         for needle in ("emu_sign", "emulate_cgapi", "import unicorn", "pyelftools"):
             self.assertNotIn(needle, src)

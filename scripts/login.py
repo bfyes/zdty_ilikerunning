@@ -3,10 +3,10 @@
 """Open ZJU CAS in a browser and save the login token to config.json.
 
 Playwright mode:
-  python3 login.py --config config.json
+  python3 scripts/login.py --config config.json
 
 Manual mode:
-  python3 login.py --config config.json --manual
+  python3 scripts/login.py --config config.json --manual
 
 The browser handles the CAS page and credentials. After login the script
 extracts the token and writes config.json.
@@ -26,12 +26,12 @@ import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 CAS_URL = (
     "https://zjuam.zju.edu.cn/cas/login"
     "?service=http://www.tyys.zju.edu.cn/cgapp-server/cas/appLogin"
 )
-DEFAULT_CONFIG = HERE / "config.json"
+DEFAULT_CONFIG = ROOT / "config.json"
 
 
 def parse_login_blob(blob: str, current_xh: str | None = None):
@@ -156,7 +156,7 @@ def _playwright(config: Path, current_xh: str | None, timeout: int) -> int:
     except Exception as e:
         print("Playwright required:", e)
         print("Install: python3 -m pip install -r requirements.txt")
-        print("Manual mode: python3 login.py --manual")
+        print("Manual mode: python3 scripts/login.py --manual")
         return 2
 
     state = {"result": None, "closed": False, "debug": False}

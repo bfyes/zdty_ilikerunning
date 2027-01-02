@@ -11,11 +11,15 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+SCRIPTS = HERE / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
 import zdty
 import generate as F
 import sign as S
 
-HERE = Path(__file__).resolve().parent
 RECORDS = HERE / "records"
 
 

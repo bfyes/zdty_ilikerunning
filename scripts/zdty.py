@@ -3,10 +3,10 @@
 """Command-line entry point for login, preview and submission.
 
 Usage:
-  python3 zdty.py login [--manual]
-  python3 zdty.py check
-  python3 zdty.py show [sportId] [beginTime]
-  python3 zdty.py submit <sportId> [beginTime]
+  python3 scripts/zdty.py login [--manual]
+  python3 scripts/zdty.py check
+  python3 scripts/zdty.py show [sportId] [beginTime]
+  python3 scripts/zdty.py submit <sportId> [beginTime]
 """
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ import generate as F
 import login as L
 import sign as S
 
-HERE = Path(__file__).resolve().parent
-CONFIG = HERE / "config.json"
-RECORDS = HERE / "records"
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = ROOT / "config.json"
+RECORDS = ROOT / "records"
 
 
 def load_config():
@@ -135,14 +135,14 @@ def cmd_login(args):
     rc = L.main(login_args)
     if rc == 0:
         ensure_profile(load_config())
-        print("Next: python3 zdty.py submit <sportId>")
+        print("Next: python3 scripts/zdty.py submit <sportId>")
     return rc
 
 
 def cmd_check(_args):
     cfg = load_config()
     if not (cfg.get("token") and cfg.get("secret")):
-        print("Run python3 zdty.py login first.")
+        print("Run python3 scripts/zdty.py login first.")
         return 1
     ensure_profile(cfg)
     d = api_call(cfg, f"/api/l/v7/sportlist?type=1&xh={cfg['xh']}&tableName={table_name(cfg)}")
@@ -157,7 +157,7 @@ def cmd_check(_args):
 def _make(sport_id, begin, cfg):
     cfg = ensure_profile(cfg)
     if not cfg.get("xh"):
-        raise SystemExit("Run python3 zdty.py login to fill xh")
+        raise SystemExit("Run python3 scripts/zdty.py login to fill xh")
     return F.generate_record(
         sport_id, begin,
         athlete_name=cfg.get("athlete_name", ""),
@@ -190,11 +190,11 @@ def cmd_submit(args):
     cfg = load_config()
     need = ["token", "secret", "xh"]
     if any(not cfg.get(k) for k in need):
-        print("Run python3 zdty.py login first.")
+        print("Run python3 scripts/zdty.py login first.")
         return 1
     begin_s = args.begin or find_begin(args.sport_id)
     if not begin_s:
-        raise SystemExit("Provide beginTime: python3 zdty.py submit <sportId> \"YYYY-MM-DD HH:MM:SS\"")
+        raise SystemExit("Provide beginTime: python3 scripts/zdty.py submit <sportId> \"YYYY-MM-DD HH:MM:SS\"")
     js = _make(args.sport_id, parse_begin(begin_s), cfg)
     S.configure(cfg["secret"], cfg["token"], imei=cfg.get("imei", ""))
     code, body = S.submit_savesports(js)
