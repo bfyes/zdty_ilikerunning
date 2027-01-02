@@ -22,8 +22,9 @@ import login as L
 import sign as S
 
 
+FAKE_XH = "2026000001"
 FAKE_TOKEN = (
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIzMjcwMDAwMDAxIn0.sig."
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyMDI2MDAwMDAxIn0.sig."
     "AAAANJT+3GLDX5H5U6bYC3KzSWsA9a9pINrxDtOsjLTWY7rS6ndkSOClNrM0FbJ5fzsOA==."
     "1799500000000"
 )
@@ -33,7 +34,7 @@ class GenerateRecordTests(unittest.TestCase):
     def test_generated_record_is_self_consistent(self):
         js = F.generate_record(
             "sport-test-0001", "2026-12-20 16:53:24",
-            xh="3270000001", phone_version="TestDevice|6.0.3",
+            xh=FAKE_XH, phone_version="TestDevice|6.0.3",
         )
         self.assertEqual(js["sportImages"], "")
         self.assertGreaterEqual(float(js["odometer"]), 3.00)
@@ -70,12 +71,12 @@ class LoginParseTests(unittest.TestCase):
             FAKE_TOKEN,
             "jwtToken = '" + FAKE_TOKEN + "'",
             "jwtToken: '" + FAKE_TOKEN + "'",
-            "window.app.getUserName('3270000001','" + FAKE_TOKEN + "')",
-            "getUserName(3270000001," + FAKE_TOKEN + ")",
+            "window.app.getUserName('" + FAKE_XH + "','" + FAKE_TOKEN + "')",
+            "getUserName(" + FAKE_XH + "," + FAKE_TOKEN + ")",
         ]
         for blob in variants:
-            xh, token, secret, exp = L.parse_login_blob(blob, "3270000001")
-            self.assertEqual(xh, "3270000001")
+            xh, token, secret, exp = L.parse_login_blob(blob, FAKE_XH)
+            self.assertEqual(xh, FAKE_XH)
             self.assertEqual(token, ".".join(FAKE_TOKEN.split(".")[:-2]))
             self.assertTrue(secret.startswith("AAAA"))
             self.assertEqual(exp, "1799500000000")
@@ -115,7 +116,7 @@ class LoginParseTests(unittest.TestCase):
 
 class SubmitExitCodeTests(unittest.TestCase):
     def _run_submit(self, response):
-        cfg = {"token": "t", "secret": "s", "xh": "3270000001",
+        cfg = {"token": "t", "secret": "s", "xh": FAKE_XH,
                "phone_version": "pv", "athlete_name": "A", "imei": "imei",
                "tableName": "202601"}
         with tempfile.TemporaryDirectory() as d, \
@@ -158,12 +159,12 @@ class PureTimestampTests(unittest.TestCase):
 
     def test_canonical_get(self):
         path, canonical = S.canonical_get(
-            "/api/l/v7/sportlist?type=1&xh=3270000001&tableName=202601"
+            f"/api/l/v7/sportlist?type=1&xh={FAKE_XH}&tableName=202601"
         )
         self.assertEqual(path, "/api/l/v7/sportlist")
         self.assertEqual(
             canonical,
-            "/api/l/v7/sportlisttableName202601type1xh3270000001",
+            f"/api/l/v7/sportlisttableName202601type1xh{FAKE_XH}",
         )
 
     def test_pure_sign_deterministic_and_layout(self):
